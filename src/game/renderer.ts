@@ -1,0 +1,1522 @@
+import { INITIAL_SPELLS, NODE_CONFIG, TEAM_COLORS, WORLD_HEIGHT, WORLD_WIDTH } from './constants';
+import { GameEngine } from './engine';
+import { InputController } from './input';
+import { sampleQuadCurve } from './maps';
+import { sprites } from './sprites';
+import { EdgeState, NodeState, SceneryKind, SceneryProp, SoldierState, TerrainTheme, Vec2 } from './types';
+
+interface ThemePalette {
+  bgFallback: string;
+  vignetteColor: string;
+  roadGrassShadow: string;
+  roadInk: string;
+  roadEdgeDirt: string;
+  roadBaseDirt: string;
+  roadHighlightDirt: string;
+  stoneFills: [string, string, string];
+  stoneStroke: string;
+  stoneHighlight: string;
+  tuftColor: string;
+  tuftStroke: string;
+}
+
+const THEME_PALETTES: Record<TerrainTheme, ThemePalette> = {
+  meadow: {
+    bgFallback: '#74b838',
+    vignetteColor: 'rgba(26, 62, 16, 0.22)',
+    roadGrassShadow: 'rgba(34, 72, 18, 0.32)',
+    roadInk: '#3d2616',
+    roadEdgeDirt: '#c5853d',
+    roadBaseDirt: '#e7b462',
+    roadHighlightDirt: '#f4cf84',
+    stoneFills: ['#e7cb93', '#dcba7b', '#efe0b3'],
+    stoneStroke: '#59391f',
+    stoneHighlight: 'rgba(255, 248, 224, 0.55)',
+    tuftColor: '#69ad32',
+    tuftStroke: '#2e5716',
+  },
+  autumn: {
+    bgFallback: '#9aad3d',
+    vignetteColor: 'rgba(58, 48, 16, 0.22)',
+    roadGrassShadow: 'rgba(66, 54, 18, 0.30)',
+    roadInk: '#3c2414',
+    roadEdgeDirt: '#be7d37',
+    roadBaseDirt: '#e6b262',
+    roadHighlightDirt: '#f4ce85',
+    stoneFills: ['#e4c58f', '#d7b274', '#eddab0'],
+    stoneStroke: '#58381d',
+    stoneHighlight: 'rgba(255, 246, 218, 0.52)',
+    tuftColor: '#8ba135',
+    tuftStroke: '#465218',
+  },
+  highland: {
+    bgFallback: '#5aa04f',
+    vignetteColor: 'rgba(18, 52, 26, 0.24)',
+    roadGrassShadow: 'rgba(22, 58, 28, 0.34)',
+    roadInk: '#342419',
+    roadEdgeDirt: '#b88549',
+    roadBaseDirt: '#dfb672',
+    roadHighlightDirt: '#eed095',
+    stoneFills: ['#ded2b3', '#cfc09d', '#ece2c8'],
+    stoneStroke: '#4e3a27',
+    stoneHighlight: 'rgba(255, 252, 238, 0.52)',
+    tuftColor: '#4c9446',
+    tuftStroke: '#224b22',
+  },
+};
+
+const INK = '#2a1d15';
+
+interface RibbonSample {
+  x: number;
+  y: number;
+  nx: number;
+  ny: number;
+  tx: number;
+  ty: number;
+  halfW: number;
+  t: number;
+}
+
+interface BuiltRibbon {
+  edge: EdgeState;
+  samples: RibbonSample[];
+}
+
+function hash2(a: number, b: number): number {
+  let n = Math.imul(Math.floor(a * 131 + b * 977), 374761393);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+export class GameRenderer {
+  private ctx: CanvasRenderingContext2D;
+  private animTime = 0;
+
+  // Offscreen high-DPI baked static map (grass + hand-inked cobble roads + castle dirt plazas)
+  private terrainCache: HTMLCanvasElement | null = null;
+  private cachedMapId = '';
+  private cachedSpriteVersion = -1;
+  private cachedGrassPattern: CanvasPattern | null = null;
+  private cachedPatternTheme: TerrainTheme | null = null;
+  private cachedPatternVersion = -1;
+
+  constructor(canvas: HTMLCanvasElement) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable');
+    this.ctx = ctx;
+  }
+
+  public render(
+    canvas: HTMLCanvasElement,
+    engine: GameEngine,
+    input: InputController,
+    dt: number
+  ): void {
+    this.animTime += dt;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    const cssW = Math.max(320, rect.width);
+    const cssH = Math.max(240, rect.height);
+    const pxW = Math.round(cssW * dpr);
+    const pxH = Math.round(cssH * dpr);
+
+    if (canvas.width !== pxW || canvas.height !== pxH) {
+      canvas.width = pxW;
+      canvas.height = pxH;
+    }
+
+    input.updateViewport(cssW, cssH);
+    const { scale, offsetX, offsetY } = input.transform;
+    const pal = THEME_PALETTES[engine.map.theme];
+    const ctx = this.ctx;
+
+    // Ensure high-res baked terrain canvas is fresh for current map & loaded sprites
+    this.ensureTerrainBaked(engine, pal);
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // Seamless grass bleed outside 16:9 logical frame using the same hand-drawn tile
+    ctx.fillStyle = pal.bgFallback;
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    // Enter logical 1280x720 world space
+    ctx.translate(offsetX, offsetY);
+    ctx.scale(scale, scale);
+
+    const bleedPattern = this.getGrassPattern(engine.map.theme);
+    if (bleedPattern) {
+      ctx.fillStyle = bleedPattern;
+      ctx.fillRect(-700, -500, WORLD_WIDTH + 1400, WORLD_HEIGHT + 1000);
+    }
+
+    // 1. Draw pre-baked hand-drawn meadow + curved cobble roads + castle dirt plazas
+    if (this.terrainCache) {
+      ctx.drawImage(this.terrainCache, 0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    }
+
+    // 2. Ground overlays (flowers, tower ranges, supply lines, pending spell rings, drag preview)
+    this.drawGroundFlowers(engine.scenery, engine.map.theme);
+    this.drawTowerRanges(engine, input);
+    this.drawSupplyLines(engine);
+    this.drawDragPreview(engine, input);
+    this.drawPendingSpells(engine);
+
+    // 3. Ground faction ownership rings under buildings
+    this.drawNodeGroundRings(engine, input);
+
+    // 4. Unified 2.5D Y-sorted world entities (scenery props, buildings, marching/fighting soldiers)
+    this.drawSortedWorldEntities(engine);
+
+    // 5. Crisp gameplay HUD overlays above buildings/trees (troop count pills, stars, upgrade arrow, shields)
+    this.drawNodeOverlays(engine, input);
+    this.drawDragPreviewLabels(engine, input);
+
+    // 6. Air layer (projectiles, cartoon clash particles, spell cursor preview)
+    this.drawProjectiles(engine);
+    this.drawParticles(engine);
+    this.drawSpellCursorPreview(engine, input);
+
+    ctx.restore();
+  }
+
+  private getGrassPattern(theme: TerrainTheme): CanvasPattern | null {
+    if (
+      this.cachedGrassPattern &&
+      this.cachedPatternTheme === theme &&
+      this.cachedPatternVersion === sprites.version
+    ) {
+      return this.cachedGrassPattern;
+    }
+    const tile = sprites.getTerrain(theme);
+    if (!tile) return null;
+    this.cachedGrassPattern = this.ctx.createPattern(tile, 'repeat');
+    this.cachedPatternTheme = theme;
+    this.cachedPatternVersion = sprites.version;
+    return this.cachedGrassPattern;
+  }
+
+  private ensureTerrainBaked(engine: GameEngine, pal: ThemePalette): void {
+    if (
+      this.terrainCache &&
+      this.cachedMapId === engine.map.id &&
+      this.cachedSpriteVersion === sprites.version
+    ) {
+      return;
+    }
+
+    const bakeScale = 2; // 2560x1440 crisp retina offscreen cache
+    if (!this.terrainCache) {
+      this.terrainCache = document.createElement('canvas');
+      this.terrainCache.width = WORLD_WIDTH * bakeScale;
+      this.terrainCache.height = WORLD_HEIGHT * bakeScale;
+    }
+    const bctx = this.terrainCache.getContext('2d');
+    if (!bctx) return;
+
+    bctx.save();
+    bctx.setTransform(bakeScale, 0, 0, bakeScale, 0, 0);
+
+    // Step 1: Tile hand-drawn meadow texture
+    const tile = sprites.getTerrain(engine.map.theme);
+    if (tile) {
+      const pat = bctx.createPattern(tile, 'repeat');
+      if (pat) {
+        bctx.fillStyle = pat;
+        bctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+      }
+    } else {
+      bctx.fillStyle = pal.bgFallback;
+      bctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    }
+
+    // Very gentle sunlit lift in upper-left center only (transparent at edges so outer bleed stays 100% seamless!)
+    const sunGrad = bctx.createRadialGradient(
+      WORLD_WIDTH * 0.45,
+      WORLD_HEIGHT * 0.42,
+      40,
+      WORLD_WIDTH * 0.5,
+      WORLD_HEIGHT * 0.5,
+      WORLD_WIDTH * 0.48
+    );
+    sunGrad.addColorStop(0, 'rgba(255, 250, 196, 0.12)');
+    sunGrad.addColorStop(0.75, 'rgba(255, 250, 196, 0.03)');
+    sunGrad.addColorStop(1, 'rgba(255, 250, 196, 0)');
+    bctx.fillStyle = sunGrad;
+    bctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+    // Step 2: Bake unified hand-inked organic dirt & flagstone road network + castle dirt plazas
+    this.bakeRoadNetwork(bctx, engine, pal);
+
+    bctx.restore();
+
+    this.cachedMapId = engine.map.id;
+    this.cachedSpriteVersion = sprites.version;
+  }
+
+  private buildEdgeRibbon(engine: GameEngine, edge: EdgeState, idx: number): BuiltRibbon {
+    const a = engine.nodeMap.get(edge.from)!;
+    const b = engine.nodeMap.get(edge.to)!;
+    const c = { x: edge.cx, y: edge.cy };
+    const steps = Math.max(18, Math.ceil(edge.length / 8));
+    const baseHalfW = edge.isShortcut ? 15.5 : 22.5;
+    const samples: RibbonSample[] = [];
+
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const p = sampleQuadCurve(a, c, b, t);
+      const pPrev = sampleQuadCurve(a, c, b, Math.max(0, t - 0.015));
+      const pNext = sampleQuadCurve(a, c, b, Math.min(1, t + 0.015));
+      let tx = pNext.x - pPrev.x;
+      let ty = pNext.y - pPrev.y;
+      const len = Math.hypot(tx, ty) || 1;
+      tx /= len;
+      ty /= len;
+      const nx = -ty;
+      const ny = tx;
+
+      // Gentle organic hand-drawn width wobble along the path (wider slightly near gates)
+      const endFlare = Math.pow(Math.abs(t * 2 - 1), 3) * 3.8;
+      const wobble =
+        Math.sin(t * Math.PI * 5 + idx * 1.9) * 1.9 +
+        Math.sin(t * Math.PI * 13 + idx * 3.1) * 0.9;
+      samples.push({
+        x: p.x,
+        y: p.y,
+        nx,
+        ny,
+        tx,
+        ty,
+        halfW: baseHalfW + endFlare + wobble,
+        t,
+      });
+    }
+    return { edge, samples };
+  }
+
+  private traceRibbonPolygon(
+    ctx: CanvasRenderingContext2D,
+    ribbon: BuiltRibbon,
+    extraHalfW: number,
+    edgeIndex: number
+  ): void {
+    const pts = ribbon.samples;
+    if (pts.length < 2) return;
+
+    ctx.beginPath();
+    // Left bank forward
+    for (let i = 0; i < pts.length; i++) {
+      const s = pts[i];
+      const jag = Math.sin(i * 1.45 + edgeIndex * 2.3) * 1.3;
+      const w = s.halfW + extraHalfW + jag;
+      const px = s.x + s.nx * w;
+      const py = s.y + s.ny * w;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    // Right bank backward
+    for (let i = pts.length - 1; i >= 0; i--) {
+      const s = pts[i];
+      const jag = Math.cos(i * 1.35 + edgeIndex * 1.7) * 1.3;
+      const w = s.halfW + extraHalfW + jag;
+      const px = s.x - s.nx * w;
+      const py = s.y - s.ny * w;
+      ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  }
+
+  private traceNodePlaza(
+    ctx: CanvasRenderingContext2D,
+    node: NodeState,
+    extraR: number,
+    nodeIdx: number
+  ): void {
+    const cfg = NODE_CONFIG[node.type];
+    const rx = cfg.radius * 1.18 + extraR;
+    const ry = cfg.radius * 0.72 + extraR * 0.72;
+    const cy = node.y + 10;
+    const segs = 28;
+    ctx.beginPath();
+    for (let i = 0; i <= segs; i++) {
+      const ang = (i / segs) * Math.PI * 2;
+      const wob =
+        1 +
+        Math.sin(ang * 3 + nodeIdx * 1.7) * 0.055 +
+        Math.cos(ang * 7 + nodeIdx * 2.9) * 0.025;
+      const px = node.x + Math.cos(ang) * rx * wob;
+      const py = cy + Math.sin(ang) * ry * wob;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  }
+
+  private bakeRoadNetwork(
+    ctx: CanvasRenderingContext2D,
+    engine: GameEngine,
+    pal: ThemePalette
+  ): void {
+    const ribbons = engine.edges.map((e, idx) => this.buildEdgeRibbon(engine, e, idx));
+
+    // Helper: fill all roads + all node dirt plazas in a single unified color pass (zero seam overlap!)
+    const fillUnifiedPass = (extraW: number, fillStyle: string) => {
+      ctx.fillStyle = fillStyle;
+      for (let i = 0; i < ribbons.length; i++) {
+        this.traceRibbonPolygon(ctx, ribbons[i], extraW, i);
+        ctx.fill();
+      }
+      for (let i = 0; i < engine.nodes.length; i++) {
+        this.traceNodePlaza(ctx, engine.nodes[i], extraW, i);
+        ctx.fill();
+      }
+    };
+
+    // Pass 1: Soft sunken grass rim shadow outside roads & plazas
+    fillUnifiedPass(7.5, pal.roadGrassShadow);
+
+    // Pass 2: Crisp hand-drawn dark brown ink outer border (same ink weight as buildings!)
+    fillUnifiedPass(2.8, pal.roadInk);
+
+    // Pass 3: Warm darker ochre soil shoulder along road edges
+    fillUnifiedPass(0.2, pal.roadEdgeDirt);
+
+    // Pass 4: Vibrant warm honey-ochre dirt main surface (concept art Variant B palette)
+    fillUnifiedPass(-3.6, pal.roadBaseDirt);
+
+    // Pass 5: Bright warm sunlit center dirt core
+    fillUnifiedPass(-9.2, pal.roadHighlightDirt);
+
+    // Pass 6: Soft curved hand-drawn soil contour strokes along non-cobble dirt sections
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let idx = 0; idx < ribbons.length; idx++) {
+      const r = ribbons[idx];
+      const pts = r.samples;
+      for (let lane = -1; lane <= 1; lane += 2) {
+        ctx.strokeStyle = 'rgba(155, 96, 38, 0.25)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        let penDown = false;
+        for (let i = 2; i < pts.length - 2; i++) {
+          const s = pts[i];
+          const drawSeg = Math.sin(s.t * 17 + idx * 3.3 + lane) > -0.15;
+          const off = lane * s.halfW * 0.48 + Math.sin(i * 0.7) * 1.4;
+          const px = s.x + s.nx * off;
+          const py = s.y + s.ny * off;
+          if (drawSeg) {
+            if (!penDown) {
+              ctx.moveTo(px, py);
+              penDown = true;
+            } else {
+              ctx.lineTo(px, py);
+            }
+          } else {
+            penDown = false;
+          }
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // Pass 7: Clustered hand-inked irregular cobblestone / flagstone patches (Variant B signature!)
+    this.bakeCobblestoneClusters(ctx, ribbons, engine.nodes, pal);
+
+    // Pass 8: Tiny pebbles & warm dirt specks for organic texture
+    ctx.save();
+    for (let idx = 0; idx < ribbons.length; idx++) {
+      const r = ribbons[idx];
+      for (let i = 2; i < r.samples.length - 2; i += 2) {
+        const s = r.samples[i];
+        if (hash2(idx * 17 + i, 51) > 0.48) continue;
+        const off = (hash2(idx, i * 13) * 2 - 1) * (s.halfW - 6);
+        const px = s.x + s.nx * off;
+        const py = s.y + s.ny * off;
+        const rad = 1.1 + hash2(i, idx * 7) * 1.4;
+        ctx.fillStyle = hash2(i * 3, idx) > 0.5 ? 'rgba(92, 56, 26, 0.45)' : 'rgba(255, 244, 210, 0.55)';
+        ctx.beginPath();
+        ctx.arc(px, py, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Pass 9: Hand-inked little grass tufts biting softly into road borders
+    this.bakeRoadEdgeGrassTufts(ctx, ribbons, engine.nodes, pal);
+  }
+
+  private bakeCobblestoneClusters(
+    ctx: CanvasRenderingContext2D,
+    ribbons: BuiltRibbon[],
+    nodes: NodeState[],
+    pal: ThemePalette
+  ): void {
+    // Hand-drawn rounded irregular masonry flagstone matching Concept Art Variant B
+    const drawFlagstone = (
+      cx: number,
+      cy: number,
+      ang: number,
+      halfL: number,
+      halfW: number,
+      seedA: number,
+      seedB: number
+    ) => {
+      const fill = pal.stoneFills[Math.floor(hash2(seedA, seedB) * pal.stoneFills.length)];
+      // 4 slightly warped corners -> rounded organic paving slab (not tiny oval rice grains!)
+      const corners: Vec2[] = [
+        {
+          x: -halfL * (0.86 + hash2(seedA + 1, seedB) * 0.24),
+          y: -halfW * (0.84 + hash2(seedA, seedB + 1) * 0.26),
+        },
+        {
+          x: halfL * (0.86 + hash2(seedA + 2, seedB) * 0.24),
+          y: -halfW * (0.84 + hash2(seedA, seedB + 2) * 0.26),
+        },
+        {
+          x: halfL * (0.86 + hash2(seedA + 3, seedB) * 0.24),
+          y: halfW * (0.84 + hash2(seedA, seedB + 3) * 0.26),
+        },
+        {
+          x: -halfL * (0.86 + hash2(seedA + 4, seedB) * 0.24),
+          y: halfW * (0.84 + hash2(seedA, seedB + 4) * 0.26),
+        },
+      ];
+
+      const traceRoundedQuad = (ox: number, oy: number) => {
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const prev = corners[(k + 3) % 4];
+          const cur = corners[k];
+          const nxt = corners[(k + 1) % 4];
+          const pInX = cur.x + (prev.x - cur.x) * 0.28 + ox;
+          const pInY = cur.y + (prev.y - cur.y) * 0.28 + oy;
+          const pOutX = cur.x + (nxt.x - cur.x) * 0.28 + ox;
+          const pOutY = cur.y + (nxt.y - cur.y) * 0.28 + oy;
+          if (k === 0) ctx.moveTo(pInX, pInY);
+          else ctx.lineTo(pInX, pInY);
+          ctx.quadraticCurveTo(cur.x + ox, cur.y + oy, pOutX, pOutY);
+        }
+        ctx.closePath();
+      };
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ang);
+
+      // Soft warm dirt crevice drop shadow
+      traceRoundedQuad(0.8, 1.3);
+      ctx.fillStyle = 'rgba(116, 68, 26, 0.30)';
+      ctx.fill();
+
+      // Flagstone main body
+      traceRoundedQuad(0, 0);
+      ctx.fillStyle = fill;
+      ctx.fill();
+
+      // Subtle upper-left cel highlight + lower-right warm shade
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = pal.stoneHighlight;
+      ctx.fillRect(-halfL * 1.2, -halfW * 1.2, halfL * 2.4, halfW * 0.85);
+      ctx.fillStyle = 'rgba(130, 82, 34, 0.14)';
+      ctx.fillRect(-halfL * 1.2, halfW * 0.35, halfL * 2.4, halfW * 0.9);
+      ctx.restore();
+
+      // Soft warm-brown hand-inked outline (integrated into dirt, never harsh black!)
+      traceRoundedQuad(0, 0);
+      ctx.strokeStyle = pal.stoneStroke;
+      ctx.globalAlpha = 0.68;
+      ctx.lineWidth = 1.35;
+      ctx.stroke();
+
+      ctx.restore();
+    };
+
+    // Staggered interlocking masonry stone patches near gates and organic mid-road stretches
+    for (let idx = 0; idx < ribbons.length; idx++) {
+      const r = ribbons[idx];
+      const pts = r.samples;
+      const isShort = Boolean(r.edge.isShortcut);
+      const rowStep = isShort ? 13 : 15.5;
+
+      let distAcc = rowStep * 0.5;
+      let rowIdx = 0;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const prev = pts[i - 1];
+        const s = pts[i];
+        distAcc += Math.hypot(s.x - prev.x, s.y - prev.y);
+        if (distAcc < rowStep) continue;
+        distAcc = 0;
+        rowIdx++;
+
+        // Cluster stones near gateways and in natural cobblestone bands along the road
+        const nearEnd = s.t < 0.27 || s.t > 0.73;
+        const midCluster = Math.sin(s.t * Math.PI * 2.8 + idx * 1.6) > 0.25;
+        if (!nearEnd && !midCluster) continue;
+        if (isShort && hash2(idx, rowIdx) > 0.6) continue;
+
+        const ang = Math.atan2(s.ty, s.tx);
+        // Brick-staggered rows: alternate 2 wide slabs and 3 interlocking slabs!
+        const evenRow = rowIdx % 2 === 0;
+        const usableW = Math.max(12, (s.halfW - 4.5) * 2);
+        const colCount = isShort ? (evenRow ? 2 : 1) : evenRow ? 2 : 3;
+        const slabW = usableW / colCount;
+
+        for (let ci = 0; ci < colCount; ci++) {
+          const skipProb = nearEnd ? 0.10 : 0.24;
+          if (hash2(idx * 47 + rowIdx * 11, ci * 29 + 5) < skipProb) continue;
+
+          const laneCenter = -usableW * 0.5 + slabW * (ci + 0.5);
+          const jitterAcross = (hash2(ci * 17, rowIdx + idx) - 0.5) * 2.2;
+          const jitterAlong = (hash2(rowIdx * 13, ci + idx) - 0.5) * 2.6;
+          const cx = s.x + s.nx * (laneCenter + jitterAcross) + s.tx * jitterAlong;
+          const cy = s.y + s.ny * (laneCenter + jitterAcross) + s.ty * jitterAlong;
+
+          const halfL = (rowStep * 0.43) * (0.86 + hash2(rowIdx, idx * 3 + ci) * 0.24);
+          const halfW = (slabW * 0.42) * (0.86 + hash2(ci, idx * 7 + rowIdx) * 0.22);
+          const rot = ang + (hash2(rowIdx * 5, ci * 9 + idx) - 0.5) * 0.18;
+
+          drawFlagstone(cx, cy, rot, halfL, halfW, idx * 131 + rowIdx * 7, ci * 41 + rowIdx);
+        }
+      }
+    }
+
+    // Welcoming ring of flagstones around each castle/fortress/altar courtyard
+    for (let ni = 0; ni < nodes.length; ni++) {
+      const n = nodes[ni];
+      const cfg = NODE_CONFIG[n.type];
+      const ringCount = 10;
+      for (let k = 0; k < ringCount; k++) {
+        if (hash2(ni * 19, k * 7) < 0.2) continue;
+        const a = (k / ringCount) * Math.PI * 2 + ni * 0.35;
+        const px = n.x + Math.cos(a) * (cfg.radius * 0.88);
+        const py = n.y + 10 + Math.sin(a) * (cfg.radius * 0.52);
+        drawFlagstone(
+          px,
+          py,
+          a + Math.PI * 0.5,
+          7.2 + hash2(ni, k) * 2.4,
+          4.8 + hash2(k, ni) * 1.6,
+          ni * 53 + k,
+          k * 17
+        );
+      }
+    }
+  }
+
+  private bakeRoadEdgeGrassTufts(
+    ctx: CanvasRenderingContext2D,
+    ribbons: BuiltRibbon[],
+    nodes: NodeState[],
+    pal: ThemePalette
+  ): void {
+    const drawTuft = (x: number, y: number, scale: number) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Tiny 3-blade hand-inked grass tuft biting over the road ink edge
+      ctx.fillStyle = pal.tuftColor;
+      ctx.strokeStyle = pal.tuftStroke;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-5, 2);
+      ctx.quadraticCurveTo(-6, -4, -3, -6);
+      ctx.lineTo(-1, -1);
+      ctx.quadraticCurveTo(0, -6, 1, -8);
+      ctx.lineTo(2.5, -1);
+      ctx.quadraticCurveTo(5, -5, 6, -5);
+      ctx.lineTo(4.5, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const isInsideAnyNodePlaza = (x: number, y: number) => {
+      for (const n of nodes) {
+        const cfg = NODE_CONFIG[n.type];
+        const dx = (x - n.x) / (cfg.radius * 1.15);
+        const dy = (y - (n.y + 10)) / (cfg.radius * 0.7);
+        if (dx * dx + dy * dy < 0.92) return true;
+      }
+      return false;
+    };
+
+    for (let idx = 0; idx < ribbons.length; idx++) {
+      const r = ribbons[idx];
+      for (let i = 4; i < r.samples.length - 4; i += 6) {
+        const s = r.samples[i];
+        for (const side of [-1, 1]) {
+          if (hash2(idx * 29 + i, side + 2) > 0.28) continue;
+          const w = s.halfW + 3.0;
+          const tx = s.x + s.nx * side * w;
+          const ty = s.y + s.ny * side * w;
+          if (isInsideAnyNodePlaza(tx, ty)) continue;
+          let insideOther = false;
+          for (let oi = 0; oi < ribbons.length; oi++) {
+            if (oi === idx) continue;
+            const orib = ribbons[oi];
+            for (let k = 0; k < orib.samples.length; k += 3) {
+              const os = orib.samples[k];
+              if (Math.hypot(tx - os.x, ty - os.y) < os.halfW - 1) {
+                insideOther = true;
+                break;
+              }
+            }
+            if (insideOther) break;
+          }
+          if (!insideOther) {
+            drawTuft(tx, ty, 0.62 + hash2(i, idx + side) * 0.28);
+          }
+        }
+      }
+    }
+  }
+
+  private drawGroundFlowers(props: SceneryProp[], theme: TerrainTheme): void {
+    const ctx = this.ctx;
+    const img = sprites.getScenery('flowers', theme);
+    for (const p of props) {
+      if (p.kind !== 'flowers') continue;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      if (p.flip) ctx.scale(-p.scale, p.scale);
+      else ctx.scale(p.scale, p.scale);
+
+      if (img) {
+        const h = 28;
+        const w = h * (img.width / Math.max(1, img.height));
+        ctx.drawImage(img, -w / 2, -h * 0.78, w, h);
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawSceneryProp(p: SceneryProp, theme: TerrainTheme): void {
+    const ctx = this.ctx;
+    const img = sprites.getScenery(p.kind, theme);
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Target heights proportioned cleanly to 96-110px buildings and 27px soldiers
+    const sizeMap: Record<SceneryKind, { h: number; anchorY: number; shadowRx: number; shadowRy: number; shadowY: number }> = {
+      tree_oak: { h: 98, anchorY: 0.88, shadowRx: 32, shadowRy: 13, shadowY: 2 },
+      tree_cluster: { h: 112, anchorY: 0.88, shadowRx: 40, shadowRy: 15, shadowY: 2 },
+      pine: { h: 102, anchorY: 0.90, shadowRx: 26, shadowRy: 11, shadowY: 1 },
+      bush: { h: 48, anchorY: 0.84, shadowRx: 24, shadowRy: 10, shadowY: 2 },
+      rock_large: { h: 46, anchorY: 0.84, shadowRx: 29, shadowRy: 11, shadowY: 2 },
+      rock_pair: { h: 38, anchorY: 0.84, shadowRx: 27, shadowRy: 10, shadowY: 2 },
+      fence: { h: 44, anchorY: 0.86, shadowRx: 22, shadowRy: 8, shadowY: 2 },
+      flowers: { h: 28, anchorY: 0.78, shadowRx: 0, shadowRy: 0, shadowY: 0 },
+    };
+    const spec = sizeMap[p.kind];
+
+    // Soft grounded shadow matching upper-left sunlight (falls slightly to lower-right)
+    if (spec.shadowRx > 0) {
+      ctx.fillStyle = 'rgba(22, 48, 14, 0.30)';
+      ctx.beginPath();
+      ctx.ellipse(
+        5 * p.scale,
+        spec.shadowY * p.scale,
+        spec.shadowRx * p.scale,
+        spec.shadowRy * p.scale,
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+
+    if (p.flip) ctx.scale(-p.scale, p.scale);
+    else ctx.scale(p.scale, p.scale);
+
+    if (img) {
+      const drawH = spec.h;
+      const drawW = drawH * (img.width / Math.max(1, img.height));
+      ctx.drawImage(img, -drawW / 2, -drawH * spec.anchorY, drawW, drawH);
+    }
+
+    ctx.restore();
+  }
+
+  private drawNodeGroundRings(engine: GameEngine, input: InputController): void {
+    const ctx = this.ctx;
+    for (const n of engine.nodes) {
+      const cfg = NODE_CONFIG[n.type];
+      const tc = TEAM_COLORS[n.team];
+      const isSelected = input.drag.chainIds.includes(n.id);
+      const isHovered = input.drag.hoverNodeId === n.id;
+      const isInspected = input.inspectedNodeId === n.id;
+
+      ctx.save();
+      ctx.translate(n.x, n.y);
+
+      // Soft building contact shadow grounded on the dirt plaza
+      ctx.fillStyle = 'rgba(48, 30, 14, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(4, 18, cfg.radius * 0.98, cfg.radius * 0.44, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle painted territory ring (highlights vividly on selection/hover without clashing with hand-drawn ground)
+      if (n.team !== 'neutral' || isSelected || isHovered || isInspected) {
+        const ringRx = cfg.radius * 1.02;
+        const ringRy = cfg.radius * 0.48;
+        ctx.beginPath();
+        ctx.ellipse(0, 16, ringRx, ringRy, 0, 0, Math.PI * 2);
+
+        if (n.team !== 'neutral') {
+          ctx.fillStyle = tc.primary;
+          ctx.globalAlpha = isSelected || isHovered ? 0.22 : 0.13;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+
+        ctx.strokeStyle = isSelected
+          ? '#ffe55c'
+          : isHovered || isInspected
+            ? '#fff3a8'
+            : tc.primary;
+        ctx.globalAlpha = isSelected || isHovered || isInspected ? 0.95 : 0.72;
+        ctx.lineWidth = isSelected || isHovered || isInspected ? 4.2 : 2.8;
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  private drawSortedWorldEntities(engine: GameEngine): void {
+    type DrawEntry =
+      | { sortY: number; kind: 'scenery'; prop: SceneryProp }
+      | { sortY: number; kind: 'node'; node: NodeState }
+      | { sortY: number; kind: 'soldier'; soldier: SoldierState; pos: Vec2 };
+
+    const list: DrawEntry[] = [];
+
+    for (const prop of engine.scenery) {
+      if (prop.kind === 'flowers') continue;
+      list.push({ sortY: prop.y, kind: 'scenery', prop });
+    }
+
+    for (const node of engine.nodes) {
+      list.push({ sortY: node.y + 12, kind: 'node', node });
+    }
+
+    for (const s of engine.soldiers) {
+      if (s.hp <= 0) continue;
+      const pos = engine.getSoldierPosition(s);
+      list.push({ sortY: pos.y + 6, kind: 'soldier', soldier: s, pos });
+    }
+
+    list.sort((a, b) => a.sortY - b.sortY);
+
+    for (const item of list) {
+      if (item.kind === 'scenery') {
+        this.drawSceneryProp(item.prop, engine.map.theme);
+      } else if (item.kind === 'node') {
+        this.drawNodeSprite(item.node);
+      } else {
+        this.drawSoldierEntity(engine, item.soldier, item.pos);
+      }
+    }
+  }
+
+  private drawNodeSprite(n: NodeState): void {
+    const ctx = this.ctx;
+    const cfg = NODE_CONFIG[n.type];
+    const tc = TEAM_COLORS[n.team];
+    const bounce = n.pulseTimer > 0 ? 1 + Math.sin((n.pulseTimer / 0.45) * Math.PI) * 0.1 : 1;
+
+    ctx.save();
+    ctx.translate(n.x, n.y);
+    ctx.scale(bounce, bounce);
+
+    const img = sprites.getBuilding(n.type, n.team);
+    if (img) {
+      const targetH =
+        n.type === 'fortress'
+          ? 108
+          : n.type === 'tower'
+            ? 110
+            : n.type === 'spire'
+              ? 112
+              : n.type === 'altar'
+                ? 80
+                : 98;
+      const aspect = img.width / Math.max(1, img.height);
+      const drawW = targetH * aspect;
+      const drawH = targetH;
+      ctx.drawImage(img, -drawW / 2, -drawH * 0.72, drawW, drawH);
+    } else {
+      ctx.fillStyle = tc.primary;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, cfg.radius * 0.75, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    if (n.hitFlash > 0) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.65, n.hitFlash * 2.5)})`;
+      ctx.beginPath();
+      ctx.arc(0, -10, cfg.radius * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Fluttering faction flag on neutral-colored buildings (Tower / Spire / Altar) once captured
+    if ((n.type === 'tower' || n.type === 'spire' || n.type === 'altar') && n.team !== 'neutral') {
+      this.drawMiniFlag(cfg.radius * 0.65, -26, tc.primary, tc.banner);
+    }
+
+    ctx.restore();
+  }
+
+  private drawNodeOverlays(engine: GameEngine, input: InputController): void {
+    const ctx = this.ctx;
+    const sorted = [...engine.nodes].sort((a, b) => a.y - b.y);
+
+    for (const n of sorted) {
+      const cfg = NODE_CONFIG[n.type];
+      const tc = TEAM_COLORS[n.team];
+
+      ctx.save();
+      ctx.translate(n.x, n.y);
+
+      // Altar buff subtle icon tag
+      if (n.type === 'altar' && n.altarBuff) {
+        const icon = n.altarBuff === 'attack' ? '⚔' : n.altarBuff === 'speed' ? '⚡' : '✦';
+        ctx.font = '800 13px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fff5c2';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3;
+        ctx.strokeText(icon, 0, -56);
+        ctx.fillText(icon, 0, -56);
+      }
+
+      // Holy Shield dome
+      if (n.shieldTimer > 0) {
+        ctx.save();
+        const pulse = 0.88 + Math.sin(this.animTime * 8) * 0.12;
+        ctx.fillStyle = 'rgba(255, 224, 102, 0.24)';
+        ctx.strokeStyle = '#ffe566';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, -12, cfg.radius * 1.28 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Frost Frozen ice shell
+      if (n.frozenTimer > 0) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(116, 224, 255, 0.38)';
+        ctx.strokeStyle = '#c8f5ff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-34, 22);
+        ctx.lineTo(-26, -34);
+        ctx.lineTo(0, -52);
+        ctx.lineTo(28, -32);
+        ctx.lineTo(34, 22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Level stars above building
+      if (n.type !== 'altar') {
+        const starY = n.type === 'tower' || n.type === 'spire' ? -78 : -68;
+        for (let i = 0; i < n.level; i++) {
+          const sx = (i - (n.level - 1) / 2) * 13;
+          ctx.fillStyle = '#ffd43b';
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(sx, starY, 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      // Golden upgrade badge on player's upgradeable nodes
+      if (n.team === 'player' && engine.canUpgradeNode(n) && !engine.paused) {
+        const upBob = Math.sin(this.animTime * 5.5) * 2.5;
+        const bx = cfg.radius * 0.78;
+        const by = -cfg.radius * 0.88 + upBob;
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.fillStyle = '#ffd036';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = INK;
+        ctx.beginPath();
+        ctx.moveTo(0, -6);
+        ctx.lineTo(6, 1);
+        ctx.lineTo(2.4, 1);
+        ctx.lineTo(2.4, 6);
+        ctx.lineTo(-2.4, 6);
+        ctx.lineTo(-2.4, 1);
+        ctx.lineTo(-6, 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Supply line hover lock radial progress ring
+      if (input.drag.supplyHoverTargetId === n.id && input.drag.supplyHoverProgress > 0) {
+        const isCancel = input.drag.supplyAction === 'cancel';
+        ctx.save();
+        ctx.strokeStyle = isCancel
+          ? input.drag.supplyLocked
+            ? '#ff5c4d'
+            : '#ff9a52'
+          : input.drag.supplyLocked
+            ? '#6bff87'
+            : '#ffe359';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(
+          0,
+          -4,
+          cfg.radius + 14,
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * input.drag.supplyHoverProgress
+        );
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // High-contrast troop count pill badge ONLY (no castle HP bar on canvas per user preference)
+      const displayCount = engine.getNodeDisplayTroops(n);
+      const cap = cfg.caps[n.level - 1];
+      const fillRatio = Math.min(1, n.troops / Math.max(1, cap));
+
+      ctx.fillStyle = n.team === 'neutral' ? '#f5efe1' : tc.dark;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      this.roundRect(-24, 18, 48, 23, 11);
+      ctx.fill();
+      ctx.stroke();
+
+      if (n.team !== 'neutral' && cfg.prodRates[n.level - 1] > 0) {
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        this.roundRect(-18, 36.5, 36, 2.5, 1.2);
+        ctx.fill();
+        ctx.fillStyle = '#ffe36e';
+        this.roundRect(-18, 36.5, 36 * fillRatio, 2.5, 1.2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = n.team === 'neutral' ? INK : '#ffffff';
+      ctx.font = '900 15px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(displayCount), 0, 29.5);
+
+      ctx.restore();
+    }
+  }
+
+  private roundRect(x: number, y: number, w: number, h: number, r: number): void {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  private drawSupplyLines(engine: GameEngine): void {
+    const ctx = this.ctx;
+    for (const line of engine.supplyLines) {
+      const a = engine.nodeMap.get(line.fromNodeId);
+      const b = engine.nodeMap.get(line.toNodeId);
+      if (!a || !b) continue;
+      const edge = engine.getEdgeBetween(a.id, b.id);
+      const cx = edge ? edge.cx : (a.x + b.x) / 2;
+      const cy = edge ? edge.cy : (a.y + b.y) / 2;
+      const color = line.team === 'player' ? '#ffe052' : TEAM_COLORS[line.team].light;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo(cx, cy, b.x, b.y);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = line.team === 'player' ? 0.85 : 0.45;
+      ctx.lineWidth = 4.5;
+      ctx.setLineDash([11, 11]);
+      ctx.lineDashOffset = -this.animTime * 48;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (let k = 0; k < 2; k++) {
+        const t = ((this.animTime * 0.42 + k * 0.5) % 0.84) + 0.08;
+        const p = sampleQuadCurve(a, { x: cx, y: cy }, b, t);
+        const p2 = sampleQuadCurve(a, { x: cx, y: cy }, b, Math.min(1, t + 0.02));
+        const ang = Math.atan2(p2.y - p.y, p2.x - p.x);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(ang);
+        ctx.fillStyle = color;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-5, -6);
+        ctx.lineTo(-2, 0);
+        ctx.lineTo(-5, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (line.team === 'player') {
+        const mid = sampleQuadCurve(a, { x: cx, y: cy }, b, 0.5);
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = '#fff8e7';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(mid.x, mid.y, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#c9382b';
+        ctx.font = '900 12px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('×', mid.x, mid.y + 0.5);
+      }
+
+      ctx.restore();
+    }
+  }
+
+  private drawTowerRanges(engine: GameEngine, input: InputController): void {
+    const ctx = this.ctx;
+    for (const n of engine.nodes) {
+      if (n.type !== 'tower') continue;
+      const showFull =
+        input.inspectedNodeId === n.id ||
+        input.drag.hoverNodeId === n.id ||
+        (n.team === 'player' && input.drag.chainIds.includes(n.id));
+      const range = NODE_CONFIG.tower.towerRange![n.level - 1];
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, range, 0, Math.PI * 2);
+      if (showFull) {
+        ctx.fillStyle = 'rgba(255, 232, 128, 0.1)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 224, 102, 0.65)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.stroke();
+      } else if (n.team !== 'neutral') {
+        ctx.strokeStyle =
+          n.team === 'player' ? 'rgba(116, 183, 255, 0.22)' : 'rgba(255, 130, 120, 0.18)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 8]);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawMiniFlag(x: number, y: number, primary: string, emblem: string): void {
+    const ctx = this.ctx;
+    const wave = Math.sin(this.animTime * 6 + x) * 2.5;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, 12);
+    ctx.lineTo(0, -14);
+    ctx.stroke();
+
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    ctx.moveTo(0, -14);
+    ctx.quadraticCurveTo(9, -17 + wave, 18, -11 + wave);
+    ctx.lineTo(14, -7 + wave * 0.7);
+    ctx.lineTo(18, -3 + wave);
+    ctx.quadraticCurveTo(9, -5 + wave * 0.4, 0, -3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.fillStyle = emblem;
+    ctx.beginPath();
+    ctx.arc(6.5, -8.5 + wave * 0.4, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawSoldierEntity(engine: GameEngine, s: SoldierState, pos: Vec2): void {
+    const ctx = this.ctx;
+    const dir = engine.getSoldierDirection(s);
+    const facingLeft = Math.cos(dir) < 0;
+    const tc = TEAM_COLORS[s.team];
+
+    const isAttacking = s.swingTimer > 0;
+    const frame: 0 | 1 | 2 = isAttacking ? 1 : Math.floor(s.phase * 0.85) % 2 === 0 ? 0 : 2;
+    const img = sprites.getUnit(s.team, frame);
+    const bob =
+      s.mode === 'marching'
+        ? Math.abs(Math.sin(s.phase)) * 3.8
+        : Math.abs(Math.sin(s.phase * 0.7)) * 1.4;
+    const lunge = isAttacking ? (facingLeft ? -2.8 : 2.8) : 0;
+
+    ctx.save();
+    ctx.translate(pos.x + lunge, pos.y);
+
+    // Ground contact shadow
+    ctx.fillStyle = 'rgba(42, 26, 12, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 8.5, 3.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Frost slow ring
+    if (s.slowTimer > 0) {
+      ctx.strokeStyle = '#8ce8ff';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(0, 8, 10.5, 4.6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.translate(0, -bob);
+    if (facingLeft) ctx.scale(-1, 1);
+
+    if (img) {
+      const size = 27;
+      const aspect = img.width / Math.max(1, img.height);
+      const w = size * aspect;
+      ctx.drawImage(img, -w / 2, -size * 0.74, w, size);
+    } else {
+      ctx.fillStyle = tc.primary;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    if (s.hitFlash > 0) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.65, s.hitFlash * 4)})`;
+      ctx.beginPath();
+      ctx.arc(0, -6, 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Compact micro HP bar ONLY when injured (hidden at full HP)
+    if (s.hp < s.maxHp - 0.1) {
+      const ratio = Math.max(0, Math.min(1, s.hp / s.maxHp));
+      const bw = 16;
+      const bh = 3;
+      const bx = -bw / 2;
+      const by = -23 - bob;
+      ctx.fillStyle = 'rgba(24, 16, 12, 0.78)';
+      ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+      ctx.fillStyle = ratio > 0.55 ? '#57e36b' : ratio > 0.28 ? '#ffd43b' : '#ff5252';
+      ctx.fillRect(bx, by, bw * ratio, bh);
+    }
+
+    ctx.restore();
+  }
+
+  private drawProjectiles(engine: GameEngine): void {
+    const ctx = this.ctx;
+    for (const pr of engine.projectiles) {
+      const ang = Math.atan2(pr.ty - pr.y, pr.tx - pr.x);
+      ctx.save();
+      ctx.translate(pr.x, pr.y);
+      ctx.rotate(ang);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-9, 0);
+      ctx.lineTo(8, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#fff5cc';
+      ctx.beginPath();
+      ctx.moveTo(11, 0);
+      ctx.lineTo(4, -4);
+      ctx.lineTo(4, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawPendingSpells(engine: GameEngine): void {
+    const ctx = this.ctx;
+    for (const p of engine.pendingSpells) {
+      const progress = 1 - p.delay / p.maxDelay;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.fillStyle = 'rgba(255, 80, 36, 0.22)';
+      ctx.strokeStyle = '#ff5a26';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffdf6b';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.radius * (1 - progress * 0.85), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawParticles(engine: GameEngine): void {
+    const ctx = this.ctx;
+    for (const pt of engine.particles) {
+      const t = pt.life / pt.maxLife;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, t));
+
+      if (pt.kind === 'ring') {
+        const r = pt.size * (0.45 + (1 - t) * 0.75);
+        ctx.strokeStyle = pt.color;
+        ctx.lineWidth = 4 * t + 1;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (pt.kind === 'sword_clash') {
+        ctx.translate(pt.x, pt.y);
+        ctx.rotate(pt.rotation ?? 0);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-pt.size, -pt.size);
+        ctx.lineTo(pt.size, pt.size);
+        ctx.moveTo(pt.size, -pt.size);
+        ctx.lineTo(-pt.size, pt.size);
+        ctx.stroke();
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (pt.kind === 'smoke') {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size * (1.2 - t * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (pt.kind === 'meteor_fall') {
+        ctx.fillStyle = '#ff6a2b';
+        ctx.strokeStyle = '#fff08a';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (pt.kind === 'float_text' && pt.text) {
+        ctx.font = '900 15px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4;
+        ctx.strokeText(pt.text, pt.x, pt.y);
+        ctx.fillStyle = pt.color;
+        ctx.fillText(pt.text, pt.x, pt.y);
+      } else {
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size * t + 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawDragPreview(engine: GameEngine, input: InputController): void {
+    if (!input.drag.active || input.drag.chainIds.length === 0) return;
+    const ctx = this.ctx;
+    const targetNode = input.drag.hoverNodeId ? engine.nodeMap.get(input.drag.hoverNodeId) : null;
+    const redirectedBlockers = new Set<string>();
+
+    for (const srcId of input.drag.chainIds) {
+      if (targetNode && srcId === targetNode.id) continue;
+      const src = engine.nodeMap.get(srcId);
+      if (!src) continue;
+
+      const resolved = targetNode ? engine.resolveDispatchRoute(srcId, targetNode.id, 'player') : null;
+      const actualTarget = resolved ? engine.nodeMap.get(resolved.effectiveTargetId) ?? targetNode : targetNode;
+      const isRedirected = Boolean(resolved && resolved.redirected && actualTarget && targetNode);
+      if (isRedirected && actualTarget) {
+        redirectedBlockers.add(actualTarget.id);
+      }
+
+      const endX = actualTarget ? actualTarget.x : input.drag.pointer.x;
+      const endY = actualTarget ? actualTarget.y : input.drag.pointer.y;
+
+      const isSupply =
+        !isRedirected &&
+        input.drag.supplyLocked &&
+        input.drag.chainIds.length === 1 &&
+        targetNode?.id === input.drag.supplyHoverTargetId;
+      const isSupplyCancel = isSupply && input.drag.supplyAction === 'cancel';
+      const color = isSupply
+        ? isSupplyCancel
+          ? '#ff6b57'
+          : '#6bff87'
+        : isRedirected
+          ? '#ff9f43'
+          : '#ffe359';
+
+      if (isRedirected && actualTarget && targetNode) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 120, 100, 0.55)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(actualTarget.x, actualTarget.y);
+        ctx.lineTo(targetNode.x, targetNode.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 9;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(src.x, src.y);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 5;
+      ctx.setLineDash(isSupply ? [10, 8] : []);
+      ctx.beginPath();
+      ctx.moveTo(src.x, src.y);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const ang = Math.atan2(endY - src.y, endX - src.x);
+      ctx.translate(endX, endY);
+      ctx.rotate(ang);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(2, 0);
+      ctx.lineTo(-16, -10);
+      ctx.lineTo(-12, 0);
+      ctx.lineTo(-16, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawDragPreviewLabels(engine: GameEngine, input: InputController): void {
+    if (!input.drag.active || input.drag.chainIds.length === 0) return;
+    const ctx = this.ctx;
+    const targetNode = input.drag.hoverNodeId ? engine.nodeMap.get(input.drag.hoverNodeId) : null;
+    if (!targetNode) return;
+
+    const redirectedBlockers = new Set<string>();
+    for (const srcId of input.drag.chainIds) {
+      if (srcId === targetNode.id) continue;
+      const resolved = engine.resolveDispatchRoute(srcId, targetNode.id, 'player');
+      if (resolved && resolved.redirected) {
+        redirectedBlockers.add(resolved.effectiveTargetId);
+      }
+    }
+
+    if (redirectedBlockers.size > 0) {
+      for (const bId of redirectedBlockers) {
+        const bNode = engine.nodeMap.get(bId);
+        if (!bNode) continue;
+        const r = NODE_CONFIG[bNode.type].radius + 10 + Math.sin(this.animTime * 9) * 3;
+        ctx.save();
+        ctx.strokeStyle = '#ff9f43';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(bNode.x, bNode.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.font = '900 13px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3.5;
+        ctx.strokeText('⚔ 先攻打前方阻挡据点', bNode.x, bNode.y - 84);
+        ctx.fillStyle = '#ffd08a';
+        ctx.fillText('⚔ 先攻打前方阻挡据点', bNode.x, bNode.y - 84);
+        ctx.restore();
+      }
+    } else if (
+      input.drag.supplyLocked &&
+      targetNode.id === input.drag.supplyHoverTargetId
+    ) {
+      const isCancel = input.drag.supplyAction === 'cancel';
+      const label = isCancel ? '松手取消持久补给线 ✕' : '松手建立持久补给线 ⇄';
+      ctx.save();
+      ctx.font = '900 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.5;
+      ctx.strokeText(label, targetNode.x, targetNode.y - 84);
+      ctx.fillStyle = isCancel ? '#ff9e8a' : '#85ff9e';
+      ctx.fillText(label, targetNode.x, targetNode.y - 84);
+      ctx.restore();
+    }
+  }
+
+  private drawSpellCursorPreview(engine: GameEngine, input: InputController): void {
+    if (!input.armedSpell || engine.paused) return;
+    const tpl = INITIAL_SPELLS.find((s) => s.id === input.armedSpell);
+    if (!tpl) return;
+    const { x, y } = input.hoverWorld;
+    if (x < -100 || y < -100) return;
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = tpl.color;
+    ctx.globalAlpha = 0.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, tpl.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = tpl.color;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 6]);
+    ctx.stroke();
+    ctx.restore();
+  }
+}

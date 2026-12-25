@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>微境征途 · Mini Realm Wars (Demo)</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- 顶部战斗栏 -->
+      <header id="top-bar">
+        <div class="top-left">
+          <div class="brand-badge">
+            <span class="crown-icon">♛</span>
+            <div>
+              <div class="brand-title">微境征途</div>
+              <div class="brand-sub" id="map-label">翡翠河谷 · 1v1</div>
+            </div>
+          </div>
+          <div class="stat-pill" title="总兵力对比">
+            <span class="dot blue"></span><strong id="stat-player">0</strong>
+            <span class="sep">vs</span>
+            <span class="dot red"></span><strong id="stat-enemy">0</strong>
+            <span id="stat-enemy2-wrap" class="hidden">
+              <span class="sep">/</span>
+              <span class="dot orange"></span><strong id="stat-enemy2">0</strong>
+            </span>
+          </div>
+          <div class="stat-pill timer-pill">
+            <span>⏱</span><strong id="stat-timer">00:00</strong>
+          </div>
+          <div class="stat-pill hidden" id="haste-pill" title="魔导尖塔提供的冷却急速">
+            <span>✦</span><strong id="stat-haste">CD加速 +0%</strong>
+          </div>
+        </div>
+
+        <div class="top-right">
+          <button class="hud-btn" id="btn-speed" title="切换 1x / 2x 速度">1x</button>
+          <button class="hud-btn" id="btn-pause" title="暂停查看（空格）">⏸</button>
+          <button class="hud-btn" id="btn-mute" title="开关音效">🔊</button>
+          <button class="hud-btn accent" id="btn-menu" title="切换地图 / 难度 / 重开">⚙ 选关</button>
+        </div>
+      </header>
+
+      <!-- 主画布舞台 -->
+      <main id="stage-wrap">
+        <canvas id="game-canvas"></canvas>
+
+        <!-- 暂停观察浮层提示（不遮挡视野，允许点击据点查看） -->
+        <div id="pause-banner" class="hidden">
+          <span>⏸ 战术暂停中 · 仅可查看据点与路网，禁止派兵与施法</span>
+          <button class="mini-btn" id="btn-resume-inline">继续战斗</button>
+        </div>
+
+        <!-- 据点信息浮窗（点击/暂停查看） -->
+        <div id="node-inspector" class="hidden"></div>
+
+        <!-- 操作提示 Toast -->
+        <div id="toast" class="hidden"></div>
+      </main>
+
+      <!-- 底部魔法栏与操作指引 -->
+      <footer id="bottom-bar">
+        <div class="spells-dock" id="spells-dock"></div>
+        <div class="hint-strip" id="hint-strip">
+          <span>拖拽己方据点→目标派兵(50%)</span>
+          <span>·</span>
+          <span>连划多点合围</span>
+          <span>·</span>
+          <span>拖到己方悬停0.45s建补给线</span>
+          <span>·</span>
+          <span>点金色↑或双击升级</span>
+        </div>
+      </footer>
+
+      <!-- 开局/选关/难度配置弹窗 -->
+      <div id="menu-modal" class="modal-backdrop">
+        <div class="modal-card">
+          <div class="modal-header">
+            <div class="modal-title-row">
+              <span class="title-crest">♛</span>
+              <div>
+                <h1>微境征途 · Demo</h1>
+                <p>《虫界保卫战2》卡通风 · 预设道路半路拦截 · 纯 AI 操作难度</p>
+              </div>
+            </div>
+            <button class="close-btn hidden" id="btn-close-menu">✕</button>
+          </div>
+
+          <div class="modal-section">
+            <div class="section-label">选择战场地图</div>
+            <div class="option-grid three-col" id="map-selector"></div>
+          </div>
+
+          <div class="modal-section">
+            <div class="section-label">
+              选择 AI 操作难度
+              <span class="fair-tag">零数值作弊 · 仅改 AI 操作与意识</span>
+            </div>
+            <div class="option-grid four-col" id="diff-selector"></div>
+            <div class="diff-desc" id="diff-desc"></div>
+          </div>
+
+          <div class="faction-bar">
+            <div class="faction-badge">🛡 人类圣殿（Demo 首发派系）</div>
+            <div class="faction-passive">
+              被动：据点升级消耗 <strong>-20%</strong> · 己方据点防御 <strong>+15%</strong> · 招牌技：<strong>圣光壁垒</strong>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button class="primary-btn" id="btn-start-battle">⚔ 开始战斗</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 战后结算弹窗 -->
+      <div id="result-modal" class="modal-backdrop hidden">
+        <div class="modal-card result-card">
+          <div class="result-icon" id="result-icon">🏆</div>
+          <h2 id="result-title">大获全胜！</h2>
+          <p id="result-subtitle"></p>
+          <div class="result-stats" id="result-stats"></div>
+          <div class="modal-actions">
+            <button class="secondary-btn" id="btn-result-menu">切换地图/难度</button>
+            <button class="primary-btn" id="btn-result-retry">↻ 再来一局</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
