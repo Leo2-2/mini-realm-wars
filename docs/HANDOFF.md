@@ -9,7 +9,7 @@
 - **项目名称**：《微境征途》（暂定名 / Mini Realm Wars）
 - **工作区路径**：`d:\new game`
 - **技术栈**：`Vite 6 + TypeScript 5.7 + HTML5 Canvas 2D + Web Audio API`（跨端自适应网页，同时兼容 PC 鼠标与手机触屏）
-- **当前阶段**：**Phase 2B（26 件三档肉鸽圣物 + 8 个通用主动法术与全局 2 槽位定型 + 3 幕×12 层硬核爬塔 + 8 张精选地图骨架与三幕微变异 + 公开精英/Boss 阶梯强化）已完成并封板（Git tag: `phase2b`，基线 `phase1-demo`、`phase2a` 保留）**。所有构建检查（`tsc --noEmit && vite build`）、全量无头压测与桌面/移动端 Playwright 实机验证均已通过。下一步正式进入 **Phase 2C（精英词条与首位机制型 Boss「黑曜暴君 · 熔岩魔堡」）**。
+- **当前阶段**：**Phase 2B 进行中（初版核心功能已实现，当前处于用户实机试玩反馈与细节打磨阶段，尚未最终封板进入 Phase 2C；当前阶段快照位于 commit `e8062c1`，`phase1-demo`、`phase2a` 基线保留）**。已完成 26 件三档肉鸽圣物、8 个通用主动法术与全局 2 槽位定型、3 幕×12 层硬核爬塔、8 张精选地图骨架与三幕微变异、公开精英/Boss 阶梯强化、端口 `5175` 独立配置与顶栏圣物悬浮详情零滚动修复。新对话接手后请先等待用户对 Phase 2B 的试玩反馈与迭代指令，**不要擅自跳入 Phase 2C**。
 - **注意（Windows 环境与本地端口）**：
   - PowerShell 执行策略禁止直接运行 `npm.ps1`，所有 npm/npx 命令请使用 **`npm.cmd` / `npx.cmd`**（例如 `npm.cmd run build`、`npm.cmd run dev`）；
   - [vite.config.ts](file:///d:/new%20game/vite.config.ts) 已固定为专属开发端口 **`5175`**（`strictPort: true`，访问 `http://localhost:5175/`），避免与本机其他项目的 `5173` 端口冲突。
