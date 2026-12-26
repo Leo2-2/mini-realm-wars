@@ -45,6 +45,8 @@ const statEnemy2El = document.getElementById('stat-enemy2') as HTMLElement;
 const statTimerEl = document.getElementById('stat-timer') as HTMLElement;
 const hastePillEl = document.getElementById('haste-pill') as HTMLElement;
 const statHasteEl = document.getElementById('stat-haste') as HTMLElement;
+const altarPillEl = document.getElementById('altar-pill') as HTMLElement;
+const statAltarEl = document.getElementById('stat-altar') as HTMLElement;
 const enemyBoostPillEl = document.getElementById('enemy-boost-pill') as HTMLElement;
 const statEnemyBoostEl = document.getElementById('stat-enemy-boost') as HTMLElement;
 const battleRelicsBarEl = document.getElementById('battle-relics-bar') as HTMLElement;
@@ -140,10 +142,14 @@ function renderInspector(node: NodeState | null): void {
   const buffText =
     node.type === 'altar' && node.altarBuff
       ? node.altarBuff === 'attack'
-        ? '全军攻击 +15%'
+        ? '全军攻击 +25%'
         : node.altarBuff === 'speed'
-          ? '全军移速 +20%'
-          : '全营地产兵 +20%'
+          ? '全军移速 +30% · 攻速 +15%'
+          : '全图产兵 +35%'
+      : '';
+  const towerNote =
+    node.type === 'tower'
+      ? `射程 ${Math.round(engine.getTowerRange(node))} · 射速 ${cfg.towerFireRate![node.level - 1]}/秒 · 单箭 ${cfg.towerDamage![node.level - 1]} 伤`
       : '';
 
   nodeInspector.innerHTML = `
@@ -159,8 +165,10 @@ function renderInspector(node: NodeState | null): void {
       <div class="insp-item">升级消耗：<strong>${upCost > 0 ? `${upCost} 兵` : '已满级'}</strong></div>
     </div>
     <div class="insp-note">⚔ 兵种【${u.label}】：血量 ${actualHp} · 攻击 ${actualAtk} · 攻速 ${u.attackSpeed}/秒</div>
-    ${buffText ? `<div class="insp-note">✦ 祭坛光环：<strong>${buffText}</strong></div>` : ''}
-    ${node.type === 'spire' ? `<div class="insp-note">✦ 冷却急速：<strong>+${Math.round(cfg.spireHaste![node.level - 1] * (node.team === 'player' ? engine.relics.spireHasteMult : 1) * 100)}%</strong></div>` : ''}
+    ${towerNote ? `<div class="insp-note">🏹 箭塔火力：<strong>${towerNote}</strong></div>` : ''}
+    ${node.type === 'fortress' ? `<div class="insp-note">🏰 城墙反击：<strong>守军反击伤害 +30%</strong></div>` : ''}
+    ${buffText ? `<div class="insp-note">⛩ 祭坛光环：<strong>${buffText}</strong></div>` : ''}
+    ${node.type === 'spire' ? `<div class="insp-note">✦ 魔导增幅：<strong>CD急速 +${Math.round(cfg.spireHaste![node.level - 1] * (node.team === 'player' ? engine.relics.spireHasteMult : 1) * 100)}% · 法强 +${Math.round(cfg.spirePower![node.level - 1] * 100)}%</strong></div>` : ''}
   `;
   nodeInspector.classList.remove('hidden');
 }
@@ -202,29 +210,84 @@ function triggerSpellButton(idx: number): void {
   }
 }
 
+interface SpellButtonRefs {
+  btn: HTMLButtonElement;
+  empTag: HTMLSpanElement;
+  cdMask: HTMLDivElement;
+  cdText: HTMLDivElement;
+}
+
+let renderedSpellsSignature = '';
+let spellButtonRefs: SpellButtonRefs[] = [];
+
 function syncSpellsDock(): void {
-  spellsDock.innerHTML = '';
   const empoweredReady = engine.isNextSpellEmpowered();
+  const sig = engine.spells.map((sp) => `${sp.id}:${sp.level}`).join('|');
+
+  // Rebuild DOM only when the equipped spell list or levels actually change;
+  // updating in place prevents the 120ms HUD tick from destroying buttons mid-click.
+  if (sig !== renderedSpellsSignature) {
+    renderedSpellsSignature = sig;
+    spellButtonRefs = [];
+    spellsDock.innerHTML = '';
+
+    engine.spells.forEach((sp, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'spell-btn';
+      btn.dataset.spellId = sp.id;
+      btn.innerHTML = `
+        <div class="spell-icon" style="background:${sp.color}33">${sp.icon}</div>
+        <div class="spell-meta">
+          <div class="spell-name">${sp.name} <span class="spell-lv-badge">Lv.${sp.level}</span><span class="spell-emp-tag hidden">✦强化</span> <span class="spell-key">${idx + 1}</span></div>
+          <div class="spell-sub">${sp.shortDesc}</div>
+        </div>
+        <div class="spell-cd-mask hidden"></div>
+        <div class="spell-cd-text hidden"></div>
+      `;
+
+      let lastPointerTriggerAt = -Infinity;
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.preventDefault();
+        lastPointerTriggerAt = performance.now();
+        triggerSpellButton(idx);
+      });
+      btn.addEventListener('click', () => {
+        if (performance.now() - lastPointerTriggerAt < 600) return;
+        triggerSpellButton(idx);
+      });
+
+      const empTag = btn.querySelector('.spell-emp-tag') as HTMLSpanElement;
+      const cdMask = btn.querySelector('.spell-cd-mask') as HTMLDivElement;
+      const cdText = btn.querySelector('.spell-cd-text') as HTMLDivElement;
+      spellButtonRefs.push({ btn, empTag, cdMask, cdText });
+      spellsDock.appendChild(btn);
+    });
+  }
 
   engine.spells.forEach((sp, idx) => {
-    const btn = document.createElement('button');
+    const refs = spellButtonRefs[idx];
+    if (!refs) return;
     const onCd = sp.cooldownRemaining > 0.05;
     const isSel = input.armedSpell === sp.id;
-    btn.className = `spell-btn${onCd ? ' on-cd' : ''}${isSel ? ' selected' : ''}${empoweredReady && !onCd ? ' empowered-ready' : ''}`;
-    btn.dataset.spellId = sp.id;
-    const cdRatio = onCd ? Math.min(1, sp.cooldownRemaining / sp.baseCooldown) : 0;
+    const showEmp = empoweredReady && !onCd;
 
-    btn.innerHTML = `
-      <div class="spell-icon" style="background:${sp.color}33">${sp.icon}</div>
-      <div class="spell-meta">
-        <div class="spell-name">${sp.name} <span class="spell-lv-badge">Lv.${sp.level}</span>${empoweredReady && !onCd ? '<span class="spell-emp-tag">✦强化</span>' : ''} <span class="spell-key">${idx + 1}</span></div>
-        <div class="spell-sub">${sp.shortDesc}</div>
-      </div>
-      ${onCd ? `<div class="spell-cd-mask" style="transform:scaleY(${cdRatio})"></div><div class="spell-cd-text">${Math.ceil(sp.cooldownRemaining)}s</div>` : ''}
-    `;
+    refs.btn.classList.toggle('on-cd', onCd);
+    refs.btn.classList.toggle('selected', isSel);
+    refs.btn.classList.toggle('empowered-ready', showEmp);
+    refs.empTag.classList.toggle('hidden', !showEmp);
+    refs.cdMask.classList.toggle('hidden', !onCd);
+    refs.cdText.classList.toggle('hidden', !onCd);
 
-    btn.addEventListener('click', () => triggerSpellButton(idx));
-    spellsDock.appendChild(btn);
+    if (onCd) {
+      const cdRatio = Math.min(1, sp.cooldownRemaining / sp.baseCooldown);
+      refs.cdMask.style.transform = `scaleY(${cdRatio})`;
+      const cdLabel = `${Math.ceil(sp.cooldownRemaining)}s`;
+      if (refs.cdText.textContent !== cdLabel) {
+        refs.cdText.textContent = cdLabel;
+      }
+    }
   });
 }
 
@@ -315,6 +378,8 @@ function startBattleForCurrentNode(): void {
   syncRunHudPill(activeRun);
   mapLabelEl.textContent = `第 ${activeRun.act}/${EXPEDITION_MAX_ACTS} 幕 ${node.depth}F · ${node.title} · ${diffName}AI`;
   statEnemy2Wrap.classList.toggle('hidden', engine.map.enemies.length < 2);
+  altarPillEl.classList.add('hidden');
+  hastePillEl.classList.add('hidden');
 
   if (battleCfg.enemyBoost.label) {
     enemyBoostPillEl.classList.remove('hidden');
@@ -613,11 +678,36 @@ function tick(now: number): void {
       statTimerEl.textContent = formatTime(engine.stats.elapsed);
 
       const haste = engine.getTeamSpellHaste('player');
-      if (haste > 0) {
+      const spellPower = engine.getTeamSpellPower('player');
+      if (haste > 0 || spellPower > 0) {
         hastePillEl.classList.remove('hidden');
-        statHasteEl.textContent = `CD加速 +${Math.round(haste * 100)}%`;
+        const parts: string[] = [];
+        if (haste > 0) parts.push(`CD+${Math.round(haste * 100)}%`);
+        if (spellPower > 0) parts.push(`法强+${Math.round(spellPower * 100)}%`);
+        statHasteEl.textContent = parts.join(' · ');
       } else {
         hastePillEl.classList.add('hidden');
+      }
+
+      const altarBuffs: string[] = [];
+      let atkAltars = 0;
+      let spdAltars = 0;
+      let prodAltars = 0;
+      for (const n of engine.nodes) {
+        if (n.team === 'player' && n.type === 'altar') {
+          if (n.altarBuff === 'attack') atkAltars++;
+          else if (n.altarBuff === 'speed') spdAltars++;
+          else if (n.altarBuff === 'production') prodAltars++;
+        }
+      }
+      if (atkAltars > 0) altarBuffs.push(`攻+${atkAltars * 25}%`);
+      if (spdAltars > 0) altarBuffs.push(`速+${spdAltars * 30}%`);
+      if (prodAltars > 0) altarBuffs.push(`产+${prodAltars * 35}%`);
+      if (altarBuffs.length > 0) {
+        altarPillEl.classList.remove('hidden');
+        statAltarEl.textContent = altarBuffs.join(' · ');
+      } else {
+        altarPillEl.classList.add('hidden');
       }
 
       syncSpellsDock();

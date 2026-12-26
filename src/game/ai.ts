@@ -130,7 +130,11 @@ export class AiCommander {
 
   private isNearFriendlyTower(engine: GameEngine, target: NodeState): boolean {
     for (const n of engine.nodes) {
-      if (n.team === this.team && n.type === 'tower' && Math.hypot(n.x - target.x, n.y - target.y) <= 230) {
+      if (
+        n.team === this.team &&
+        n.type === 'tower' &&
+        Math.hypot(n.x - target.x, n.y - target.y) <= engine.getTowerRange(n)
+      ) {
         return true;
       }
     }
@@ -258,10 +262,10 @@ export class AiCommander {
       // Pure fair tactical value scoring (NO hidden player bias in 1v1v1!)
       let value = 30;
       if (target.type === 'camp') value += 26;
-      if (target.type === 'altar') value += 34;
-      if (target.type === 'spire') value += 24;
-      if (target.type === 'fortress') value += 22;
-      if (target.type === 'tower') value += 20;
+      if (target.type === 'altar') value += 42;
+      if (target.type === 'spire') value += 30;
+      if (target.type === 'fortress') value += 28;
+      if (target.type === 'tower') value += 28;
       if (target.team === 'neutral') {
         value += this.personality === 'expander' ? 24 : 12;
       } else {

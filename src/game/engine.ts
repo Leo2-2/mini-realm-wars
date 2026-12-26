@@ -1,10 +1,16 @@
 import { sound } from './audio';
 import {
+  ALTAR_ATTACK_BONUS,
+  ALTAR_PROD_BONUS,
+  ALTAR_SPEED_ASPD_BONUS,
+  ALTAR_SPEED_BONUS,
+  FORTRESS_RETALIATION_BONUS,
   MAX_ACTIVE_SOLDIERS,
   NODE_CONFIG,
   PLAYER_DEFENSE_BONUS,
   PLAYER_UPGRADE_DISCOUNT,
   SOLDIER_SPAWN_INTERVAL,
+  SPIRE_POWER_CAP,
   SUPPLY_BATCH_SIZE,
   SUPPLY_INTERVAL,
   SUPPLY_MIN_RESERVE,
@@ -485,7 +491,7 @@ export class GameEngine {
     let mult = 1;
     for (const n of this.nodes) {
       if (n.team === team && n.type === 'altar' && n.altarBuff === 'attack') {
-        mult += 0.15;
+        mult += ALTAR_ATTACK_BONUS;
       }
     }
     if (team === 'player') {
@@ -499,7 +505,7 @@ export class GameEngine {
     let mult = 1;
     for (const n of this.nodes) {
       if (n.team === team && n.type === 'altar' && n.altarBuff === 'speed') {
-        mult += 0.2;
+        mult += ALTAR_SPEED_BONUS;
       }
     }
     if (team === 'player') {
@@ -511,12 +517,23 @@ export class GameEngine {
     return mult;
   }
 
+  public getTeamAttackSpeedMult(team: TeamId): number {
+    if (team === 'neutral') return 1;
+    let mult = 1;
+    for (const n of this.nodes) {
+      if (n.team === team && n.type === 'altar' && n.altarBuff === 'speed') {
+        mult += ALTAR_SPEED_ASPD_BONUS;
+      }
+    }
+    return mult;
+  }
+
   public getTeamProdMult(team: TeamId): number {
     if (team === 'neutral') return 1;
     let mult = 1;
     for (const n of this.nodes) {
       if (n.team === team && n.type === 'altar' && n.altarBuff === 'production') {
-        mult += 0.2;
+        mult += ALTAR_PROD_BONUS;
       }
     }
     if (team === 'player') {
@@ -543,6 +560,17 @@ export class GameEngine {
       haste += this.relics.passiveSpellHaste;
     }
     return Math.min(1.5, haste);
+  }
+
+  public getTeamSpellPower(team: TeamId): number {
+    let power = 0;
+    for (const n of this.nodes) {
+      if (n.team === team && n.type === 'spire' && n.frozenTimer <= 0) {
+        const rates = NODE_CONFIG.spire.spirePower!;
+        power += rates[n.level - 1];
+      }
+    }
+    return Math.min(SPIRE_POWER_CAP, power);
   }
 
   public getNodeDefenseMult(node: NodeState): number {
@@ -773,7 +801,8 @@ export class GameEngine {
     const actualCd = Math.max(minCd, slot.baseCooldown / (1 + haste));
 
     const empowered = this.isNextSpellEmpowered();
-    const empMult = empowered ? 1.4 : 1.0;
+    const spirePower = this.getTeamSpellPower('player');
+    const empMult = (empowered ? 1.4 : 1.0) * (1 + spirePower);
     const spec = getSpellSpec(spellId, slot.level);
 
     if (spellId === 'holy_shield') {
@@ -1083,7 +1112,8 @@ export class GameEngine {
 
       const maxBounces = Math.round((spec.chainBounces ?? 7) * empMult);
       const dmg = Math.round((spec.chainDamage ?? 32) * empMult);
-      const stunDur = (spec.stunDuration ?? 1.0) * (empowered ? 1.25 : 1);
+      const stunDur =
+        (spec.stunDuration ?? 1.0) * (empowered ? 1.25 : 1) * (1 + spirePower * 0.5);
 
       const hitIds = new Set<number>();
       let curr: SoldierState | null = firstTarget;
@@ -1540,7 +1570,7 @@ export class GameEngine {
   }
 
   private getSoldierEffectiveAttackSpeedMult(s: SoldierState): number {
-    let mult = s.slowTimer > 0 ? 0.65 : 1.0;
+    let mult = (s.slowTimer > 0 ? 0.65 : 1.0) * this.getTeamAttackSpeedMult(s.team);
     if (s.team === 'player' && this.relics.hasBlitzStandard && this.stats.elapsed <= 45) {
       mult *= 1.25;
     }
@@ -2020,22 +2050,48 @@ export class GameEngine {
     }
 
     sound.playCapture(isPlayerCap);
+    const specialRingColor =
+      target.type === 'altar'
+        ? '#ffd859'
+        : target.type === 'spire'
+          ? '#b87cff'
+          : isPlayerCap
+            ? '#5fb0ff'
+            : '#ff6b6b';
     this.spawnRing(
       target.x,
       target.y,
-      isPlayerCap ? '#5fb0ff' : '#ff6b6b',
-      NODE_CONFIG[target.type].radius + 26,
-      0.45
+      specialRingColor,
+      NODE_CONFIG[target.type].radius + (target.type === 'camp' ? 26 : 38),
+      0.52
     );
+
+    let captureText = isPlayerCap
+      ? this.relics.captureRefundTroops > 0
+        ? `⚑ 占领! (+${this.relics.captureRefundTroops}兵)`
+        : '⚑ 占领成功!'
+      : '⚑ 据点失守';
+    if (isPlayerCap && target.type === 'altar' && target.altarBuff) {
+      const auraTag =
+        target.altarBuff === 'attack'
+          ? '全军攻+25%'
+          : target.altarBuff === 'speed'
+            ? '全军速+30%'
+            : '全图产+35%';
+      captureText = `⛩ 祭坛激活 · ${auraTag}!`;
+    } else if (isPlayerCap && target.type === 'spire') {
+      captureText = `✦ 魔导增幅 · 法强+${Math.round(this.getTeamSpellPower('player') * 100)}%!`;
+    } else if (isPlayerCap && target.type === 'tower') {
+      captureText = '🏹 箭塔火力网已接管!';
+    } else if (isPlayerCap && target.type === 'fortress') {
+      captureText = '🏰 坚石要塞已占领!';
+    }
+
     this.spawnFloatText(
       target.x,
-      target.y - 40,
-      isPlayerCap
-        ? this.relics.captureRefundTroops > 0
-          ? `⚑ 占领! (+${this.relics.captureRefundTroops}兵)`
-          : '⚑ 占领成功!'
-        : '⚑ 据点失守',
-      isPlayerCap ? '#8cd1ff' : '#ff9494'
+      target.y - 42,
+      captureText,
+      isPlayerCap ? (target.type === 'altar' ? '#ffe87a' : target.type === 'spire' ? '#dfc0ff' : '#8cd1ff') : '#ff9494'
     );
   }
 
@@ -2053,12 +2109,15 @@ export class GameEngine {
 
       const defStats = UNIT_STATS_BY_TEAM[n.team];
       const retaliateSpeedMult =
-        n.team === 'player' ? this.relics.siegeRetaliateSpeedMult : 1;
+        (n.team === 'player' ? this.relics.siegeRetaliateSpeedMult : 1) *
+        this.getTeamAttackSpeedMult(n.team);
       n.siegeRetaliateTimer = 1 / (defStats.attackSpeed * retaliateSpeedMult);
 
       const garrisonCount = Math.max(1, Math.ceil(n.troops));
       const activeDefenders = Math.min(garrisonCount, besiegers.length);
-      const strikeDmg = this.getUnitAttack(n.team) * this.getTeamAttackMult(n.team);
+      const fortressRetaliateMult = n.type === 'fortress' ? 1 + FORTRESS_RETALIATION_BONUS : 1;
+      const strikeDmg =
+        this.getUnitAttack(n.team) * this.getTeamAttackMult(n.team) * fortressRetaliateMult;
 
       besiegers.sort((a, b) => a.hp - b.hp || a.id - b.id);
       let cursor = 0;
@@ -2145,6 +2204,18 @@ export class GameEngine {
           });
         }
         n.towerCooldown = 1 / fireRate;
+        n.pulseTimer = Math.max(n.pulseTimer, 0.08);
+        this.particles.push({
+          x: n.x,
+          y: n.y - 26,
+          vx: (Math.random() - 0.5) * 18,
+          vy: -14,
+          life: 0.16,
+          maxLife: 0.16,
+          size: isThunder ? 6.5 : 4.8,
+          color: isThunder ? '#8ce3ff' : '#ffe875',
+          kind: 'spark',
+        });
         if (n.team === 'player') {
           sound.playArrow();
         }

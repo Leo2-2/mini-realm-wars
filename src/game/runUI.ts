@@ -75,6 +75,7 @@ export class RunUIController {
   private inspectedRelicId: RelicId | null = null;
   private mapObserver: ResizeObserver | null = null;
   private pendingRafId: number | null = null;
+  private relicDismissCleanup: (() => void) | null = null;
 
   constructor(container: HTMLElement, callbacks: RunUICallbacks) {
     this.container = container;
@@ -98,6 +99,10 @@ export class RunUIController {
     if (this.pendingRafId !== null) {
       cancelAnimationFrame(this.pendingRafId);
       this.pendingRafId = null;
+    }
+    if (this.relicDismissCleanup) {
+      this.relicDismissCleanup();
+      this.relicDismissCleanup = null;
     }
   }
 
@@ -434,16 +439,25 @@ export class RunUIController {
           <strong>${def.name}</strong>
           <span class="relic-rarity-pill rarity-${def.rarity}">${rMeta.label} · ${def.archetypeLabel}</span>
           <span>${def.desc}</span>
-          <button type="button" class="relic-detail-close" aria-label="关闭圣物详情">✕</button>
         `;
-        detail.querySelector('.relic-detail-close')?.addEventListener('click', () => {
-          this.inspectedRelicId = null;
-          syncRelicDetail();
-        });
       } else {
         detail.className = 'relic-detail-pop hidden';
         detail.innerHTML = '';
       }
+    };
+
+    const onOutsidePointerDown = (e: PointerEvent) => {
+      if (!this.inspectedRelicId) return;
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (detail.contains(target)) return;
+      if (target instanceof Element && target.closest('.relic-chip')) return;
+      this.inspectedRelicId = null;
+      syncRelicDetail();
+    };
+    document.addEventListener('pointerdown', onOutsidePointerDown);
+    this.relicDismissCleanup = () => {
+      document.removeEventListener('pointerdown', onOutsidePointerDown);
     };
 
     for (const rId of run.relics) {

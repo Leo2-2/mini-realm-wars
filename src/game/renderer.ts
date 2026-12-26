@@ -767,6 +767,96 @@ export class GameRenderer {
       ctx.ellipse(4, 18, cfg.radius * 0.98, cfg.radius * 0.44, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      // Special building ground presence auras
+      if (n.type === 'fortress' && n.team !== 'neutral') {
+        const fx = cfg.radius * 1.18;
+        const fy = cfg.radius * 0.56;
+        ctx.save();
+        ctx.strokeStyle = tc.light;
+        ctx.globalAlpha = 0.65;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(0, 16, fx, fy, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        // 4 stone bastion corner ticks
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.4;
+        for (const [tx, ty] of [
+          [-fx, 16],
+          [fx, 16],
+          [0, 16 - fy],
+          [0, 16 + fy],
+        ]) {
+          ctx.fillStyle = '#ffe28a';
+          ctx.beginPath();
+          ctx.arc(tx, ty, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (n.type === 'spire' && n.team !== 'neutral') {
+        const sx = cfg.radius * 1.24;
+        const sy = cfg.radius * 0.58;
+        ctx.save();
+        ctx.translate(0, 16);
+        ctx.fillStyle = 'rgba(162, 108, 255, 0.14)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, sx, sy, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#c490ff';
+        ctx.globalAlpha = 0.78;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([9, 7]);
+        ctx.lineDashOffset = -this.animTime * 24;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, sx, sy, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      } else if (n.type === 'altar' && n.altarBuff) {
+        const auraColor =
+          n.altarBuff === 'attack'
+            ? '#ff7d3b'
+            : n.altarBuff === 'speed'
+              ? '#3be3ff'
+              : '#5be875';
+        const pulse = 1 + Math.sin(this.animTime * 3.8) * 0.06;
+        const ax = cfg.radius * 1.32 * pulse;
+        const ay = cfg.radius * 0.62 * pulse;
+        ctx.save();
+        ctx.translate(0, 16);
+        ctx.fillStyle = auraColor;
+        ctx.globalAlpha = n.team === 'neutral' ? 0.11 : 0.22;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, ax, ay, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = auraColor;
+        ctx.globalAlpha = n.team === 'neutral' ? 0.55 : 0.92;
+        ctx.lineWidth = n.team === 'neutral' ? 2.2 : 3.2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, ax, ay, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Orbiting divine light motes once captured
+        if (n.team !== 'neutral') {
+          ctx.globalAlpha = 0.95;
+          for (let k = 0; k < 3; k++) {
+            const ang = this.animTime * 1.8 + (k * Math.PI * 2) / 3;
+            const mx = Math.cos(ang) * ax;
+            const my = Math.sin(ang) * ay;
+            ctx.fillStyle = '#fff9d6';
+            ctx.strokeStyle = auraColor;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(mx, my, 3.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
       // Subtle painted territory ring (highlights vividly on selection/hover without clashing with hand-drawn ground)
       if (n.team !== 'neutral' || isSelected || isHovered || isInspected) {
         const ringRx = cfg.radius * 1.02;
@@ -893,16 +983,40 @@ export class GameRenderer {
       ctx.save();
       ctx.translate(n.x, n.y);
 
-      // Altar buff subtle icon tag
+      // Altar buff clear readable pill tag
       if (n.type === 'altar' && n.altarBuff) {
-        const icon = n.altarBuff === 'attack' ? '⚔' : n.altarBuff === 'speed' ? '⚡' : '✦';
-        ctx.font = '800 13px system-ui, sans-serif';
+        const isAtk = n.altarBuff === 'attack';
+        const isSpd = n.altarBuff === 'speed';
+        const label = isAtk ? '⚔ 攻+25%' : isSpd ? '⚡ 速+30%' : '✦ 产+35%';
+        const accent = isAtk ? '#ff8b47' : isSpd ? '#4ee4ff' : '#63ed82';
+        ctx.save();
+        ctx.font = '900 11.5px system-ui, sans-serif';
+        const tw = ctx.measureText(label).width;
+        const pw = tw + 14;
+        const ph = 20;
+        const py = -72;
+        ctx.fillStyle = n.team === 'neutral' ? 'rgba(34, 24, 18, 0.84)' : 'rgba(28, 20, 14, 0.94)';
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2;
+        this.roundRect(-pw / 2, py, pw, ph, 10);
+        ctx.fill();
+        ctx.stroke();
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#fff5c2';
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 3;
-        ctx.strokeText(icon, 0, -56);
-        ctx.fillText(icon, 0, -56);
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#fff9e6';
+        ctx.fillText(label, 0, py + ph / 2 + 0.5);
+        ctx.restore();
+      }
+
+      // Spire pulsing arcane beacon above owned spires
+      if (n.type === 'spire' && n.team !== 'neutral' && n.frozenTimer <= 0) {
+        ctx.save();
+        const glowR = 9 + Math.sin(this.animTime * 5) * 2.2;
+        ctx.fillStyle = 'rgba(186, 128, 255, 0.35)';
+        ctx.beginPath();
+        ctx.arc(0, -64, glowR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
       // Holy Shield dome
@@ -1222,10 +1336,13 @@ export class GameRenderer {
         ctx.setLineDash([8, 6]);
         ctx.stroke();
       } else if (n.team !== 'neutral') {
+        ctx.fillStyle =
+          n.team === 'player' ? 'rgba(92, 168, 255, 0.065)' : 'rgba(255, 110, 98, 0.055)';
+        ctx.fill();
         ctx.strokeStyle =
-          n.team === 'player' ? 'rgba(116, 183, 255, 0.22)' : 'rgba(255, 130, 120, 0.18)';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([6, 8]);
+          n.team === 'player' ? 'rgba(128, 196, 255, 0.44)' : 'rgba(255, 138, 128, 0.36)';
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([7, 7]);
         ctx.stroke();
       }
       ctx.restore();
@@ -1367,19 +1484,39 @@ export class GameRenderer {
       ctx.save();
       ctx.translate(pr.x, pr.y);
       ctx.rotate(ang);
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 3.2;
+
+      // Luminous motion trail
+      ctx.strokeStyle = pr.isThunder
+        ? 'rgba(124, 224, 255, 0.78)'
+        : pr.team === 'player'
+          ? 'rgba(255, 232, 130, 0.65)'
+          : 'rgba(255, 148, 120, 0.62)';
+      ctx.lineWidth = pr.isThunder ? 4.4 : 3.2;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-9, 0);
-      ctx.lineTo(8, 0);
+      ctx.moveTo(-22, 0);
+      ctx.lineTo(2, 0);
       ctx.stroke();
-      ctx.fillStyle = '#fff5cc';
+
+      // Arrow shaft
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.4;
       ctx.beginPath();
-      ctx.moveTo(11, 0);
-      ctx.lineTo(4, -4);
-      ctx.lineTo(4, 4);
+      ctx.moveTo(-11, 0);
+      ctx.lineTo(9, 0);
+      ctx.stroke();
+
+      // Crisp metallic arrowhead
+      ctx.fillStyle = pr.isThunder ? '#b8f2ff' : '#fff5cc';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(13, 0);
+      ctx.lineTo(4, -4.8);
+      ctx.lineTo(4, 4.8);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
   }

@@ -18,6 +18,14 @@ export const SUPPLY_BATCH_SIZE = 5;
 export const PLAYER_UPGRADE_DISCOUNT = 0.2; // -20% upgrade cost
 export const PLAYER_DEFENSE_BONUS = 0.15; // +15% node defense
 
+// Special building aura & trait constants
+export const FORTRESS_RETALIATION_BONUS = 0.3; // +30% wall retaliation damage
+export const ALTAR_ATTACK_BONUS = 0.25; // +25% army attack
+export const ALTAR_SPEED_BONUS = 0.3; // +30% army move speed
+export const ALTAR_SPEED_ASPD_BONUS = 0.15; // +15% army attack speed
+export const ALTAR_PROD_BONUS = 0.35; // +35% global node production rate
+export const SPIRE_POWER_CAP = 0.6; // max +60% spell power from Spires
+
 /** Per-faction individual soldier attributes */
 export const UNIT_STATS_BY_TEAM: Record<TeamId, UnitStatsTemplate> = {
   player: {
@@ -66,6 +74,7 @@ export interface NodeTypeConfig {
   towerFireRate?: [number, number, number];
   towerDamage?: [number, number, number];
   spireHaste?: [number, number, number];
+  spirePower?: [number, number, number];
 }
 
 export const NODE_CONFIG: Record<NodeType, NodeTypeConfig> = {
@@ -80,42 +89,43 @@ export const NODE_CONFIG: Record<NodeType, NodeTypeConfig> = {
   },
   tower: {
     label: '守望箭塔',
-    shortDesc: '不产兵，但自动射杀射程内路过敌兵，封锁咽喉利器。',
+    shortDesc: '高伤远程点杀射程内敌兵（Lv.1即可一箭击杀基础敌兵），强力封锁咽喉要道。',
     radius: 34,
     prodRates: [0, 0, 0],
     caps: [20, 35, 50],
-    defMults: [1.2, 1.25, 1.3],
+    defMults: [1.35, 1.45, 1.55],
     upgradeCosts: [12, 24, 0],
-    towerRange: [195, 225, 255],
-    towerFireRate: [1.3, 1.85, 2.5],
-    towerDamage: [16, 22, 30],
+    towerRange: [220, 255, 295],
+    towerFireRate: [1.55, 2.25, 3.1],
+    towerDamage: [28, 40, 56],
   },
   fortress: {
     label: '坚石要塞',
-    shortDesc: '极高防御倍率的桥头堡，极难被正面攻破，适合做补给终点。',
+    shortDesc: '超高城防与大兵仓桥头堡，城墙守军反击伤害额外 +30%，极难正面攻破。',
     radius: 42,
-    prodRates: [0.6, 0.9, 1.2],
-    caps: [45, 70, 100],
-    defMults: [1.6, 1.8, 2.0],
+    prodRates: [0.75, 1.1, 1.5],
+    caps: [55, 85, 120],
+    defMults: [2.0, 2.35, 2.75],
     upgradeCosts: [20, 35, 0],
   },
   spire: {
     label: '魔导尖塔',
-    shortDesc: '占领期间加速己方全部主动魔法冷却（被动急速上限压缩至 40% 原 CD）。',
+    shortDesc: '占领期间大幅加速全魔法冷却，并直接增幅全主动法术威力（最高 +60%）。',
     radius: 35,
-    prodRates: [0.4, 0.6, 0.8],
+    prodRates: [0.55, 0.8, 1.1],
     caps: [25, 35, 45],
-    defMults: [1.1, 1.15, 1.2],
+    defMults: [1.2, 1.25, 1.3],
     upgradeCosts: [15, 25, 0],
-    spireHaste: [0.15, 0.25, 0.35],
+    spireHaste: [0.3, 0.5, 0.75],
+    spirePower: [0.15, 0.25, 0.35],
   },
   altar: {
     label: '神殿祭坛',
-    shortDesc: '不可升级的高价值战略点，占领后赋予全军强力光环。',
+    shortDesc: '高价值全图战略点，占领后赋予全军强力神殿光环（攻+25% / 速+30%攻速+15% / 产+35%）。',
     radius: 36,
     prodRates: [0, 0, 0],
-    caps: [20, 20, 20],
-    defMults: [1.3, 1.3, 1.3],
+    caps: [28, 28, 28],
+    defMults: [1.45, 1.45, 1.45],
     upgradeCosts: [0, 0, 0],
   },
 };
