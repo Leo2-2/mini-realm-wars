@@ -9,7 +9,7 @@
 - **项目名称**：《微境征途》（暂定名 / Mini Realm Wars）
 - **工作区路径**：`d:\new game`
 - **技术栈**：`Vite 6 + TypeScript 5.7 + HTML5 Canvas 2D + Web Audio API`（跨端自适应网页，同时兼容 PC 鼠标与手机触屏）
-- **当前阶段**：**Phase 2B 进行中（初版核心功能已实现，当前处于用户实机试玩反馈与细节打磨阶段，尚未最终封板进入 Phase 2C；当前阶段快照位于 commit `e8062c1`，`phase1-demo`、`phase2a` 基线保留）**。已完成 26 件三档肉鸽圣物、8 个通用主动法术与全局 2 槽位定型、3 幕×12 层硬核爬塔、8 张精选地图骨架与三幕微变异、公开精英/Boss 阶梯强化、端口 `5175` 独立配置与顶栏圣物悬浮详情零滚动修复。新对话接手后请先等待用户对 Phase 2B 的试玩反馈与迭代指令，**不要擅自跳入 Phase 2C**。
+- **当前阶段**：**Phase 2C 进行中（初版核心功能与开发者跳关测试面板已实装，当前处于用户实机试玩反馈与数值打磨阶段，尚未最终封板进入 Phase 3；Phase 2B 封板基线为 commit `0169a86`，`phase1-demo`、`phase2a` 基线保留）**。已完成四大精英词条（战前路线图预告 + 战斗顶栏公示 + 全引擎机制实装）、第三幕机制型终局 Boss「黑曜暴君 · 熔岩魔堡」（专属地图 `obsidian_citadel`、4 级熔岩魔堡核心、3 层黑曜护盾与南北双符文祭坛削盾/强攻破盾、22 秒周期延迟陨石点名与圣盾格挡）以及内置开发者测试面板（`🛠 DEV` / `F9` 自由跳关、自定义测试战、一键胜负/零CD/改圣物法术）。新对话接手后请先等待用户对 Phase 2C 的试玩反馈与迭代指令，**不要擅自修改代码或跳入 Phase 3**。
 - **注意（Windows 环境与本地端口）**：
   - PowerShell 执行策略禁止直接运行 `npm.ps1`，所有 npm/npx 命令请使用 **`npm.cmd` / `npx.cmd`**（例如 `npm.cmd run build`、`npm.cmd run dev`）；
   - [vite.config.ts](file:///d:/new%20game/vite.config.ts) 已固定为专属开发端口 **`5175`**（`strictPort: true`，访问 `http://localhost:5175/`），避免与本机其他项目的 `5173` 端口冲突。
@@ -19,8 +19,8 @@
 ## 2. 已确认定稿的全部核心设计规则（请严格遵守，勿回退）
 
 1. **核心玩法**：参考《虫界保卫战2》的奇幻王国据点拉线 RTS + 硬核肉鸽远征（纯图鉴解锁型局外系统，**零永久数值膨胀**）。
-2. **预设功能据点 + 纯升级（不可互转）**：
-   - 5 种据点：`camp`（营地）、`tower`（守望箭塔）、`fortress`（坚石要塞）、`spire`（魔导尖塔）、`altar`（神殿祭坛）。
+2. **预设功能据点 + 纯升级（不可互转，Phase 2B 终版加强）**：
+   - 5 种据点：`camp`（营地）、`tower`（守望箭塔：单箭 `28/40/56`、射速 `1.55/2.25/3.1`、射程 `220/255/295`）、`fortress`（坚石要塞：防御 `2.0/2.35/2.75x` + 城墙反击 `+30%`）、`spire`（魔导尖塔：CD 急速 `+30%/+50%/+75%` + 全主动法术威力 `+15%/+25%/+35%`，上限 `+60%`）、`altar`（神殿祭坛：攻 `+25%` / 移速 `+30%`+攻速 `+15%` / 产兵 `+35%` + 地图名牌胶囊与顶栏状态徽章）。
    - 己方据点点击金色 `↑` 徽章或双击消耗兵力升至 `Lv.3`（人类圣殿被动：升级消耗 `-20%`，己方据点防御 `+15%`）。
 3. **跨端操控手感**：
    - 单次拖拽**严格固定派出 50%**；支持**连划多选合围**；
@@ -42,10 +42,16 @@
    - **存档版本**：`localStorage` key `mini_realm_wars_active_run_v1` 已升级至 `version: 2`，自动安全废弃旧版 `v1` 存档。
 7. **26 件三档肉鸽圣物（12 普通 + 7 稀有 + 7 传说）**：
    - 全部实装于 `src/game/relics.ts` 并接入 `GameEngine` 钩子与精致 SVG 矢量流光徽章（普通银蓝 / 稀有紫晶 / 传说赤金），哥布林商队实装真实普通+稀有圣物货架与重随，猩红血契可献祭 1 心换稀有/传说圣物；
-   - 远征顶栏圣物详情采用**原地局部更新 + 绝对定位悬浮下拉层（带 `✕` 按钮）**，展开/切换/关闭圣物详情时下方地图滚动位置 `0px` 偏移；战斗内左上角圣物条点击以 Toast 展示详情。
-8. **8 张精选地图骨架 + 确定性三幕微变异**：
-   - 原有 3 张（`emerald_valley`、`twin_bridges`、`three_crowns`）+ 新增 5 张（`windmill_cross`、`spire_cloister`、`iron_bastion`、`frostmoon_isles`、`triad_citadel`，共 6 张 1v1 + 2 张 1v1v1）；
+   - 远征顶栏圣物详情采用**原地局部更新 + 无缝贴合下拉层**，点击外部任意区域自动收起，零滚动偏移；战斗内左上角圣物条点击以 Toast 展示详情。
+8. **9 张精选地图骨架（8 张常规 + 1 张 Boss 机制图）+ 确定性三幕微变异**：
+   - 原有 3 张（`emerald_valley`、`twin_bridges`、`three_crowns`）+ 新增 5 张（`windmill_cross`、`spire_cloister`、`iron_bastion`、`frostmoon_isles`、`triad_citadel`）+ Phase 2C 第三幕专属 Boss 机制图 `obsidian_citadel`（熔岩魔堡）；
    - `src/game/mapVariants.ts` 为每场战斗固化确定性变体（随机水平镜像 + 按幕换肤 `meadow/autumn/highland` + 成对对称中立点轮换 + 中立驻军随幕 `×1.0 / ×1.15 / ×1.30` 缩放），`GameRenderer` 按 `mapCacheKey` 离屏重烘焙。
+9. **Phase 2C 四大精英词条与机制型终局 Boss「黑曜暴君 · 熔岩魔堡」**：
+   - **精英词条**（[src/game/affixes.ts](file:///d:/new%20game/src/game/affixes.ts)）：`iron_march`（铁甲行军 · 敌兵道路近战减伤 20%）、`swift_march`（疾行军 · 敌军移速 +20%）、`shadow_mage`（暗影法师 · 每 25s 预警 1.4s 暗影箭雨 28 伤）、`fortified_wilds`（坚壁清野 · 中立驻军 +35%）；Act 1 精英带 1 条、Act 2/3 带 2 条，路线图节点战前预告 + 战斗顶栏可点击徽章公示；
+   - **黑曜暴君 · 熔岩魔堡**（Act 3 12F 专属图 `obsidian_citadel`）：4 级核心魔堡（上限 140、产兵 `1.85/s`）初始带 **3 层黑曜护盾**（每层减伤 25%）；首次占领南北任一**符文削盾祭坛**立刻击碎 1 层护盾，同时占领双坛 1.2s 共鸣粉碎全部剩余护盾，亦可每造成 300 伤害强攻破盾；每 22s（首轮 16s，冰封期间暂停计时）向玩家驻军最多据点点名 `2.8s` 延迟熔岩陨石（可拉兵躲避或圣光壁垒完美格挡）；攻破魔堡后停止陨石并震慑残余敌点减半驻军。
+10. **内置开发者跳关与测试面板（[src/game/devUI.ts](file:///d:/new%20game/src/game/devUI.ts)）**：
+    - 右下角悬浮按钮 **`🛠 DEV`** 或快捷键 **`F9`** / **`Ctrl+Shift+D`** 开关；支持路线图全节点自由点击、一键切幕/直达黑曜暴君、任意地图+任意精英词条自定义测试战、战斗内一键胜负/零 CD/+30 兵/触发陨石或削盾、以及金币/红心/Lv.3 法术/槽位 2 法术切换/26 圣物增删（待正式发布前可按需隐藏）。
+11. **美术生图统一排期原则**：所有新增精灵与 AI 生图任务（熔岩魔堡、永冬要塞、裂隙王座、精灵/兽人/亡灵新派系建筑与兵种等）**统一放到 Phase 3 集中制作**，Phase 2 期间不再单独触发任何生图。
 
 ---
 
@@ -53,13 +59,15 @@
 
 | 文件 | 职责 |
 | :--- | :--- |
-| [docs/GDD.md](file:///d:/new%20game/docs/GDD.md) | 完整游戏策划与系统设计文档（已同步 Phase 2B 全部定稿） |
-| [index.html](file:///d:/new%20game/index.html) / [src/style.css](file:///d:/new%20game/src/style.css) | 跨端自适应战斗 HUD、敌军强化徽章、战斗内圣物徽章条、纯远征界面与 2 槽宽大魔法栏样式 |
-| [src/main.ts](file:///d:/new%20game/src/main.ts) | 视图状态机（`title → run → battle`）、60Hz 主循环、瞬发法术、双生法印金光与圣物条绑定 |
+| [docs/GDD.md](file:///d:/new%20game/docs/GDD.md) | 完整游戏策划与系统设计文档（已同步 Phase 2B/2C 全部定稿） |
+| [index.html](file:///d:/new%20game/index.html) / [src/style.css](file:///d:/new%20game/src/style.css) | 跨端自适应战斗 HUD、祭坛光环徽章、精英词条徽章、Boss 状态条、开发者面板、纯远征界面与 2 槽魔法栏样式 |
+| [src/main.ts](file:///d:/new%20game/src/main.ts) | 视图状态机（`title → run → battle`）、60Hz 主循环、原地更新技能栏（`pointerdown` 即时响应）、Boss 状态栏与开发者面板绑定 |
 | [src/game/spells.ts](file:///d:/new%20game/src/game/spells.ts) | 1 招牌技 + 8 通用法术（共 9 法术）完整定义、`Lv.1→Lv.3` 参数与交互模式 |
+| [src/game/affixes.ts](file:///d:/new%20game/src/game/affixes.ts) | 4 大精英词条定义、随机抽取规则与战前/战斗公示元数据 |
+| [src/game/devUI.ts](file:///d:/new%20game/src/game/devUI.ts) | 开发者跳关与测试面板（`🛠 DEV` / `F9`，自由跳关、自定义词条测试战、战斗调试与构筑修改） |
 | [src/game/relics.ts](file:///d:/new%20game/src/game/relics.ts) | 26 件三档稀有度圣物定义、SVG 矢量徽章渲染器与 `RelicRuntime` 战斗聚合器 |
-| [src/game/mapVariants.ts](file:///d:/new%20game/src/game/mapVariants.ts) | 确定性地图微变异转换器（水平镜像、随幕换肤、成对对称中立点置换、中立驻军缩放） |
-| [src/game/maps.ts](file:///d:/new%20game/src/game/maps.ts) | 8 张精选曲道地图（6 张 1v1 + 2 张 1v1v1）与森林箱庭装饰生成 |
+| [src/game/mapVariants.ts](file:///d:/new%20game/src/game/mapVariants.ts) | 确定性地图微变异转换器（水平镜像、随幕换肤、成对对称中立点置换、中立驻军缩放，保护 Boss 符文祭坛） |
+| [src/game/maps.ts](file:///d:/new%20game/src/game/maps.ts) | 9 张精选曲道地图（6 张 1v1 + 2 张 1v1v1 + 1 张 Act 3 机制 Boss 图 `obsidian_citadel`）与森林箱庭装饰生成 |
 | [src/game/runTypes.ts](file:///d:/new%20game/src/game/runTypes.ts) | `version: 2` 远征数据结构（3 幕、`equippedSpells`、`starterSpellChoices`、`relics`、`elitesCleared`/`bossesCleared`、`EnemyBoostConfig`） |
 | [src/game/runData.ts](file:///d:/new%20game/src/game/runData.ts) | 3 幕元数据、`computeEnemyBoost` 透明强化公式、商店/营地价格与 6 个奇遇事件库 |
 | [src/game/expedition.ts](file:///d:/new%20game/src/game/expedition.ts) | 3 幕 × 12 层无交叉 DAG 生成器、启程三选一、三档圣物掉落、Boss 随机魔王密藏、跨幕满心与 `v2` 存档读写 |
@@ -74,10 +82,12 @@
 
 ## 4. 下一步规划方向（按 GDD 路线图）
 
-1. **当前下一步 — Phase 2C：精英词条与首位机制型 Boss**：
-   - 精英词条（`铁甲行军`、`疾行军`、`暗影法师`、`坚壁清野`）战前预告与实装（`BattleConfig.eliteAffixes` 已预留）；
-   - 第三幕终局首位机制型 Boss「黑曜暴君 · 熔岩魔堡」（4 级核心魔堡 + 3 层黑曜护盾与双符文祭坛削盾 + 周期延迟陨石点名，可用 `gflow` 项目 `c4b5732f-fe22-4475-9d03-9a08d9e83c86` 生成熔岩魔堡精灵）。
-2. **随后推进 — Phase 3：全量内容与打磨**：
+> **美术生图统一排期原则**：所有新增精灵与 AI 生图任务（包括熔岩魔堡、第 1/2 幕机制 Boss 建筑、精灵/兽人/亡灵新派系建筑与兵种等）**统一延后至 Phase 3 集中制作**，Phase 2 阶段专注玩法、数值与机制打磨（当前熔岩魔堡采用高清卡通矢量渲染）。
+
+1. **当前阶段收尾 — Phase 2C 试玩打磨**：
+   - 等待用户对精英词条强度、黑曜暴君熔岩魔堡节奏（护盾耐久/陨石伤害/双坛削盾）进行实机试玩反馈，调整满意后封板 Phase 2C。
+2. **随后推进 — Phase 3：全量内容、统一生图与打磨**：
+   - 统一完成全量美术生图资产（熔岩魔堡、永冬要塞、裂隙王座、精灵/兽人/亡灵新派系建筑与兵种精灵）；
    - 精灵林地、兽人部落、亡灵军团 3 大新可选派系与招牌技；
    - 补齐第 1/2 幕专属机制 Boss（永冬要塞、裂隙王座）；
    - 纯图鉴解锁系统、全难度皇冠认证与原版致敬勋章墙。

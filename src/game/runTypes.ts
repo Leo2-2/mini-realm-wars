@@ -1,6 +1,8 @@
 import {
   AiPersonality,
+  BossId,
   DifficultyId,
+  EliteAffixId,
   EnemyBoostConfig,
   MapVariantConfig,
   RelicId,
@@ -35,6 +37,8 @@ export interface ExpeditionNode {
   mapId: string;
   mapVariant?: MapVariantConfig;
   enemyPersonalities: AiPersonality[];
+  eliteAffixes?: EliteAffixId[];
+  bossId?: BossId;
   title: string;
   subtitle: string;
   nextIds: string[];
@@ -133,8 +137,10 @@ export interface BattleConfig {
   relicIds: RelicId[];
   /** Transparent enemy escalation boost */
   enemyBoost: EnemyBoostConfig;
-  /** Phase 2C reserved */
-  eliteAffixes?: string[];
+  /** Phase 2C: Elite affixes active in this battle */
+  eliteAffixes?: EliteAffixId[];
+  /** Phase 2C: Mechanized boss encounter identifier */
+  bossId?: BossId;
 }
 
 export interface RunStats {

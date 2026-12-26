@@ -1,3 +1,4 @@
+import { isValidEliteAffixId, pickEliteAffixesForAct } from './affixes';
 import { MAPS } from './maps';
 import { createMapVariantConfig } from './mapVariants';
 import { getRelicDef, getRelicsByRarity, isValidRelicId, RELIC_RARITY_META } from './relics';
@@ -33,7 +34,17 @@ import {
   SIGNATURE_SPELL_ID,
   UNIVERSAL_SPELL_IDS,
 } from './spells';
-import { AiPersonality, BattleStats, DifficultyId, RelicId, RelicRarity, SpellId, UniversalSpellId } from './types';
+import {
+  AiPersonality,
+  BattleStats,
+  BossId,
+  DifficultyId,
+  EliteAffixId,
+  RelicId,
+  RelicRarity,
+  SpellId,
+  UniversalSpellId,
+} from './types';
 
 export const ACTIVE_RUN_STORAGE_KEY = 'mini_realm_wars_active_run_v1';
 
@@ -90,6 +101,7 @@ function cloneRun(run: RunState): RunState {
       ...n,
       mapVariant: n.mapVariant ? { ...n.mapVariant } : undefined,
       enemyPersonalities: [...n.enemyPersonalities],
+      eliteAffixes: n.eliteAffixes ? [...n.eliteAffixes] : undefined,
       nextIds: [...n.nextIds],
     })),
     equippedSpells: [...run.equippedSpells],
@@ -273,15 +285,21 @@ export function generateExpeditionGraph(
       let mapId = '';
       let mapVariant: ExpeditionNode['mapVariant'];
       let enemyPersonalities: AiPersonality[] = [];
+      let eliteAffixes: EliteAffixId[] | undefined;
+      let bossId: BossId | undefined;
       let title = '';
       let subtitle = '';
 
       if (type === 'battle' || type === 'elite' || type === 'boss') {
         if (type === 'boss') {
           mapId = actMeta.bossMapId;
+          if (act === 3) {
+            bossId = 'obsidian_tyrant';
+          }
         } else if (type === 'elite') {
           mapId = elitePool[eliteCursor % elitePool.length];
           eliteCursor++;
+          eliteAffixes = pickEliteAffixesForAct(act);
         } else {
           mapId = battlePool[battleCursor % battlePool.length];
           battleCursor++;
@@ -291,12 +309,16 @@ export function generateExpeditionGraph(
         mapId = mapBp.id;
 
         variantSeedBase += 17 + depth * 3 + lane * 5;
-        mapVariant = createMapVariantConfig(mapId, act, variantSeedBase, type !== 'boss' || act !== 1);
+        const allowMirror = type !== 'boss';
+        mapVariant = createMapVariantConfig(mapId, act, variantSeedBase, allowMirror);
 
         if (type === 'boss') {
-          enemyPersonalities = mapBp.enemies.length === 2 ? ['raider', 'turtle'] : ['raider'];
+          enemyPersonalities = mapBp.enemies.length === 2 ? ['raider', 'turtle'] : ['turtle'];
           title = actMeta.boss.title;
-          subtitle = `${mapBp.name} · ${mapBp.modeTag} · 幕底 Boss`;
+          subtitle =
+            act === 3
+              ? '熔岩魔堡 · 3层黑曜护盾 · 暴君陨石'
+              : `${mapBp.name} · ${mapBp.modeTag} · 幕底 Boss`;
         } else {
           enemyPersonalities = buildEnemyPersonalities(mapBp.enemies.length, personalityCursor);
           personalityCursor++;
@@ -330,6 +352,8 @@ export function generateExpeditionGraph(
         mapId,
         mapVariant,
         enemyPersonalities,
+        eliteAffixes,
+        bossId,
         title,
         subtitle,
         nextIds: [],
@@ -689,10 +713,10 @@ function createPendingEvent(
   };
 }
 
-export function enterNode(run: RunState, nodeId: string): RunState {
-  if (run.phase !== 'map') return run;
+export function enterNode(run: RunState, nodeId: string, bypassReachability = false): RunState {
+  if (!bypassReachability && run.phase !== 'map') return run;
   const reachable = getReachableNodeIds(run);
-  if (!reachable.includes(nodeId)) return run;
+  if (!bypassReachability && !reachable.includes(nodeId)) return run;
 
   const next = cloneRun(run);
   const node = next.nodes.find((n) => n.id === nodeId);
@@ -746,7 +770,8 @@ export function buildBattleConfig(run: RunState, node: ExpeditionNode): BattleCo
     bonusStartTroops: run.nextBattleBonusTroops,
     relicIds: [...run.relics],
     enemyBoost: computeEnemyBoost(run.act, nodeType, run.elitesCleared, run.bossesCleared),
-    eliteAffixes: [],
+    eliteAffixes: node.eliteAffixes ? [...node.eliteAffixes] : [],
+    bossId: node.bossId ?? (nodeType === 'boss' && run.act === 3 ? 'obsidian_tyrant' : undefined),
   };
 }
 
@@ -1549,6 +1574,114 @@ export function resolveEvent(run: RunState, choiceId: string): RunState {
   return next;
 }
 
+// ===================== Developer QA / Debug Helpers =====================
+
+export function devSwitchAct(run: RunState, targetAct: ExpeditionAct): RunState {
+  const next = cloneRun(run);
+  next.act = targetAct;
+  next.depth = 0;
+  next.currentNodeId = null;
+  next.phase = 'map';
+  next.nodes = generateExpeditionGraph(next.difficulty, targetAct);
+  next.bossPreview = { ...ACT_META[targetAct].boss };
+  next.pendingRewards = [];
+  next.pendingShop = null;
+  next.pendingEvent = null;
+  next.lastBattleSummary = null;
+  next.lastRewardNote = undefined;
+  if (next.equippedSpells.length < 2) {
+    const fallback = next.starterSpellChoices[0] ?? 'meteor';
+    next.equippedSpells = [SIGNATURE_SPELL_ID, fallback];
+    next.spellLevels[fallback] = next.spellLevels[fallback] ?? 1;
+  }
+  saveActiveRun(next);
+  return next;
+}
+
+export function devJumpToNodeType(
+  run: RunState,
+  targetAct: ExpeditionAct,
+  targetType: ExpeditionNodeType
+): RunState {
+  let working = run.act === targetAct ? cloneRun(run) : devSwitchAct(run, targetAct);
+  if (working.equippedSpells.length < 2) {
+    const fallback = working.starterSpellChoices[0] ?? 'meteor';
+    working.equippedSpells = [SIGNATURE_SPELL_ID, fallback];
+    working.spellLevels[fallback] = working.spellLevels[fallback] ?? 1;
+  }
+  const target =
+    working.nodes.find((n) => n.type === targetType && !n.cleared) ??
+    working.nodes.find((n) => n.type === targetType);
+  if (!target) {
+    working.phase = 'map';
+    saveActiveRun(working);
+    return working;
+  }
+  return enterNode(working, target.id, true);
+}
+
+export function devStartCustomBattle(
+  run: RunState,
+  mapId: string,
+  affixes: EliteAffixId[]
+): RunState {
+  const isObsidianBoss = mapId === 'obsidian_citadel';
+  const targetAct: ExpeditionAct = isObsidianBoss ? 3 : run.act;
+  const next = run.act === targetAct ? cloneRun(run) : devSwitchAct(run, targetAct);
+  if (next.equippedSpells.length < 2) {
+    const fallback = next.starterSpellChoices[0] ?? 'meteor';
+    next.equippedSpells = [SIGNATURE_SPELL_ID, fallback];
+    next.spellLevels[fallback] = next.spellLevels[fallback] ?? 1;
+  }
+
+  const bp = MAPS.find((m) => m.id === mapId) ?? MAPS[0];
+  const nodeType: 'battle' | 'elite' | 'boss' = isObsidianBoss
+    ? 'boss'
+    : affixes.length > 0
+      ? 'elite'
+      : 'battle';
+  const anchor =
+    next.nodes.find((n) => n.type === nodeType) ??
+    next.nodes.find((n) => n.depth === 1) ??
+    next.nodes[0];
+
+  anchor.type = nodeType;
+  anchor.mapId = bp.id;
+  anchor.mapVariant = createMapVariantConfig(bp.id, next.act, randInt(1, 9999), !isObsidianBoss);
+  anchor.enemyPersonalities = bp.enemies.map((e) => e.personality);
+  anchor.eliteAffixes = [...affixes];
+  anchor.bossId = isObsidianBoss ? 'obsidian_tyrant' : undefined;
+  anchor.title = isObsidianBoss ? ACT_META[3].boss.title : `[DEV] ${bp.name}`;
+  anchor.subtitle = isObsidianBoss ? '开发者直达 · 熔岩魔堡 Boss 战' : `开发者测试战 · ${bp.modeTag}`;
+  anchor.visited = true;
+  anchor.cleared = false;
+
+  next.currentNodeId = anchor.id;
+  next.phase = 'battle';
+  next.pendingRewards = [];
+  next.pendingShop = null;
+  next.pendingEvent = null;
+  saveActiveRun(next);
+  return next;
+}
+
+export function devModifyRun(
+  run: RunState,
+  mutator: (draft: RunState) => void
+): RunState {
+  const next = cloneRun(run);
+  mutator(next);
+  saveActiveRun(next);
+  return next;
+}
+
+export function devGrantRelic(run: RunState, relicId: RelicId): RunState {
+  const next = cloneRun(run);
+  grantRelicToRun(next, relicId);
+  saveActiveRun(next);
+  return next;
+}
+
 export function finishEvent(run: RunState): RunState {
   if (run.phase !== 'event' || !run.currentNodeId) return run;
   const next = cloneRun(run);
@@ -1621,6 +1754,8 @@ function isValidNode(n: unknown): n is ExpeditionNode {
     VALID_NODE_TYPES.includes(obj.type as ExpeditionNodeType) &&
     typeof obj.mapId === 'string' &&
     Array.isArray(obj.enemyPersonalities) &&
+    (obj.eliteAffixes === undefined ||
+      (Array.isArray(obj.eliteAffixes) && obj.eliteAffixes.every(isValidEliteAffixId))) &&
     typeof obj.title === 'string' &&
     typeof obj.subtitle === 'string' &&
     Array.isArray(obj.nextIds) &&

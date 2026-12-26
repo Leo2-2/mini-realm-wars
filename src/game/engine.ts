@@ -24,8 +24,10 @@ import { getSpellDef, getSpellSpec, SIGNATURE_SPELL_ID } from './spells';
 import {
   BattleResult,
   BattleStats,
+  BossId,
   DispatchStreamState,
   EdgeState,
+  EliteAffixId,
   EnemyBoostConfig,
   MapBlueprint,
   NodeState,
@@ -83,6 +85,12 @@ export class GameEngine {
   public activeConfig: BattleConfig | null = null;
   public relics: RelicRuntime = createRelicRuntime([]);
   public enemyBoost: EnemyBoostConfig = { ...DEFAULT_ENEMY_BOOST };
+  public eliteAffixes = new Set<EliteAffixId>();
+  public bossId: BossId | null = null;
+  public shadowRainTimer = 15;
+  public bossMeteorTimer = 16;
+  public bossDualSealTimer = 0;
+  public pendingAnnouncement: string | null = null;
 
   public harvestHornTimer = 0;
   public harvestHornBonus = 0;
@@ -126,8 +134,73 @@ export class GameEngine {
   }
 
   public getNodeCap(node: NodeState): number {
+    if (node.isBossCore && node.team !== 'player') {
+      return 140;
+    }
     const base = NODE_CONFIG[node.type].caps[node.level - 1];
     return node.team === 'player' ? base + this.relics.nodeCapBonus : base;
+  }
+
+  public getBossCoreNode(): NodeState | null {
+    return this.nodes.find((n) => n.isBossCore) ?? null;
+  }
+
+  public consumeAnnouncement(): string | null {
+    const msg = this.pendingAnnouncement;
+    this.pendingAnnouncement = null;
+    return msg;
+  }
+
+  // ===================== Developer QA / Debug Hooks =====================
+
+  public devForceResult(outcome: 'victory' | 'defeat'): void {
+    if (this.result) return;
+    this.result = {
+      outcome,
+      reason: outcome === 'victory' ? '[DEV] 开发者一键胜利' : '[DEV] 开发者模拟战败',
+      stats: { ...this.stats },
+    };
+  }
+
+  public devResetSpellCooldowns(): void {
+    for (const s of this.spells) {
+      s.cooldownRemaining = 0;
+    }
+  }
+
+  public devGrantPlayerTroops(amount: number): void {
+    const unitHp = this.getUnitMaxHp('player');
+    for (const n of this.nodes) {
+      if (n.team === 'player') {
+        n.garrisonHp += amount * unitHp;
+        this.syncNodeTroops(n);
+        n.pulseTimer = 0.35;
+        this.spawnFloatText(n.x, n.y - 36, `🛠 +${amount} 兵`, '#7ef2ff');
+      }
+    }
+  }
+
+  public devTriggerBossMeteorNow(): boolean {
+    if (this.bossId !== 'obsidian_tyrant') return false;
+    const bossCore = this.getBossCoreNode();
+    if (!bossCore || bossCore.team === 'player') return false;
+    this.bossMeteorTimer = 0.01;
+    return true;
+  }
+
+  public devShatterBossShieldNow(): boolean {
+    const bossCore = this.getBossCoreNode();
+    if (!bossCore || bossCore.team === 'player' || (bossCore.bossShieldLayers ?? 0) <= 0) {
+      return false;
+    }
+    this.shatterBossShieldLayer(bossCore, 'DEV 破盾测试');
+    return true;
+  }
+
+  public devTriggerShadowRainNow(): boolean {
+    this.eliteAffixes.add('shadow_mage');
+    this.shadowRainTimer = 0.01;
+    return true;
   }
 
   public getTowerRange(node: NodeState): number {
@@ -143,6 +216,12 @@ export class GameEngine {
     this.activeConfig = config ?? null;
     this.relics = createRelicRuntime(config?.relicIds ?? []);
     this.enemyBoost = config?.enemyBoost ? { ...config.enemyBoost } : { ...DEFAULT_ENEMY_BOOST };
+    this.eliteAffixes = new Set<EliteAffixId>(config?.eliteAffixes ?? []);
+    this.bossId = config?.bossId ?? (baseMap.id === 'obsidian_citadel' ? 'obsidian_tyrant' : null);
+    this.shadowRainTimer = 15;
+    this.bossMeteorTimer = 16;
+    this.bossDualSealTimer = 0;
+    this.pendingAnnouncement = null;
 
     const variantMap = applyMapVariant(baseMap, config?.mapVariant);
     const effectiveEnemies = variantMap.enemies.map((e, i) => ({
@@ -154,7 +233,10 @@ export class GameEngine {
 
     this.nodes = this.map.nodes.map((n) => {
       const isEnemy = n.team === 'enemy1' || n.team === 'enemy2';
-      const startTroops = isEnemy ? n.troops + this.enemyBoost.startTroopBonus : n.troops;
+      let startTroops = isEnemy ? n.troops + this.enemyBoost.startTroopBonus : n.troops;
+      if (n.team === 'neutral' && this.eliteAffixes.has('fortified_wilds')) {
+        startTroops = Math.round(startTroops * 1.35);
+      }
       const unitHp = this.getUnitMaxHp(n.team);
       return {
         id: n.id,
@@ -173,6 +255,13 @@ export class GameEngine {
         siegeRetaliateTimer: 0.25,
         pulseTimer: 0,
         hitFlash: 0,
+        isBossCore: n.isBossCore,
+        isBossSealAltar: n.isBossSealAltar,
+        bossShieldLayers: n.isBossCore ? 3 : undefined,
+        bossMaxShieldLayers: n.isBossCore ? 3 : undefined,
+        bossShieldLayerHp: n.isBossCore ? 300 : undefined,
+        bossShieldLayerMaxHp: n.isBossCore ? 300 : undefined,
+        bossSealClaimed: n.isBossSealAltar ? false : undefined,
       };
     });
     this.nodeMap = new Map(this.nodes.map((n) => [n.id, n]));
@@ -513,6 +602,8 @@ export class GameEngine {
       if (this.relics.hasBlitzStandard && this.stats.elapsed <= 45) {
         mult *= 1.25;
       }
+    } else if ((team === 'enemy1' || team === 'enemy2') && this.eliteAffixes.has('swift_march')) {
+      mult *= 1.2;
     }
     return mult;
   }
@@ -574,6 +665,9 @@ export class GameEngine {
   }
 
   public getNodeDefenseMult(node: NodeState): number {
+    if (node.isBossCore && node.team !== 'player') {
+      return 1.8;
+    }
     const base = NODE_CONFIG[node.type].defMults[node.level - 1];
     if (node.team === 'player') {
       return base * (1 + PLAYER_DEFENSE_BONUS + this.relics.nodeDefenseBonus);
@@ -582,7 +676,7 @@ export class GameEngine {
   }
 
   public getUpgradeCost(node: NodeState): number {
-    if (node.type === 'altar' || node.level >= 3) return 0;
+    if (node.type === 'altar' || node.level >= 3 || node.isBossCore) return 0;
     const base = NODE_CONFIG[node.type].upgradeCosts[node.level - 1];
     if (node.team === 'player') {
       const discounted = Math.ceil(
@@ -1330,6 +1424,8 @@ export class GameEngine {
     }
 
     this.updateSpells(dt);
+    this.updateEliteAffixes(dt);
+    this.updateBossMechanics(dt);
     this.updateRoadEffects(dt);
     this.updateNodes(dt);
     this.updateSupplyLines(dt);
@@ -1377,7 +1473,303 @@ export class GameEngine {
   private applyPendingSpell(p: PendingSpellEffect): void {
     if (p.spellId === 'meteor') {
       this.detonateMeteor(p);
+    } else if (p.spellId === 'shadow_rain') {
+      this.detonateShadowRain(p);
+    } else if (p.spellId === 'boss_meteor') {
+      this.detonateBossMeteor(p);
     }
+  }
+
+  private updateEliteAffixes(dt: number): void {
+    if (!this.eliteAffixes.has('shadow_mage')) return;
+    this.shadowRainTimer -= dt;
+    if (this.shadowRainTimer > 0) return;
+
+    // Pick densest cluster of living player soldiers on the battlefield
+    const playerSoldiers = this.soldiers.filter((s) => s.team === 'player' && s.hp > 0);
+    if (playerSoldiers.length === 0) {
+      this.shadowRainTimer = 3;
+      return;
+    }
+
+    const positions = playerSoldiers.map((s) => this.getSoldierPosition(s));
+    let bestIdx = 0;
+    let bestCount = -1;
+    for (let i = 0; i < positions.length; i++) {
+      let c = 0;
+      for (let j = 0; j < positions.length; j++) {
+        if (Math.hypot(positions[i].x - positions[j].x, positions[i].y - positions[j].y) <= 92) {
+          c++;
+        }
+      }
+      if (c > bestCount) {
+        bestCount = c;
+        bestIdx = i;
+      }
+    }
+
+    const targetPos = positions[bestIdx];
+    this.shadowRainTimer = 25;
+    this.pendingSpells.push({
+      id: this.nextId++,
+      spellId: 'shadow_rain',
+      team: 'enemy1',
+      x: targetPos.x,
+      y: targetPos.y,
+      radius: 88,
+      delay: 1.4,
+      maxDelay: 1.4,
+      soldierDamage: 28,
+    });
+    this.spawnFloatText(targetPos.x, targetPos.y - 24, '🔮 暗影箭雨预警!', '#df9eff');
+    this.pendingAnnouncement = '🔮 精英词条【暗影法师】预警：1.4 秒后降下暗影箭雨！';
+  }
+
+  private detonateShadowRain(p: PendingSpellEffect): void {
+    sound.playSpell('chain_lightning');
+    this.spawnRing(p.x, p.y, '#a955ff', p.radius, 0.52);
+    for (let i = 0; i < 18; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * p.radius * 0.85;
+      this.particles.push({
+        x: p.x + Math.cos(a) * r,
+        y: p.y + Math.sin(a) * r,
+        vx: (Math.random() - 0.5) * 40,
+        vy: -30 - Math.random() * 40,
+        life: 0.42,
+        maxLife: 0.42,
+        size: 5.5,
+        color: i % 2 === 0 ? '#c378ff' : '#ff4d8d',
+        kind: 'spark',
+      });
+    }
+
+    const baseDmg = p.soldierDamage ?? 28;
+    let hits = 0;
+    let kills = 0;
+    for (const s of this.soldiers) {
+      if (s.team !== 'player' || s.hp <= 0) continue;
+      const pos = this.getSoldierPosition(s);
+      if (Math.hypot(pos.x - p.x, pos.y - p.y) <= p.radius + 10) {
+        const dmg = baseDmg * this.getSoldierIncomingDamageMult(s, false);
+        s.hp -= dmg;
+        s.hitFlash = 0.22;
+        hits++;
+        if (s.hp <= 0) kills++;
+      }
+    }
+    if (kills > 0 || hits > 0) {
+      this.spawnFloatText(
+        p.x,
+        p.y - 18,
+        kills > 0 ? `🔮 暗影箭雨 -${kills} 兵` : `🔮 暗影箭雨命中 ${hits}`,
+        '#e0a6ff'
+      );
+    }
+  }
+
+  private updateBossMechanics(dt: number): void {
+    if (this.bossId !== 'obsidian_tyrant') return;
+    const bossCore = this.getBossCoreNode();
+    if (!bossCore || bossCore.team === 'player') return;
+
+    // Dual Rune Seal Altar resonance: holding both seal altars simultaneously shatters final shield layer
+    if ((bossCore.bossShieldLayers ?? 0) > 0) {
+      const sealAltars = this.nodes.filter((n) => n.isBossSealAltar);
+      if (sealAltars.length >= 2 && sealAltars.every((a) => a.team === 'player')) {
+        this.bossDualSealTimer += dt;
+        if (this.bossDualSealTimer >= 1.2) {
+          this.bossDualSealTimer = 0;
+          for (const altar of sealAltars) {
+            this.particles.push({
+              x: altar.x,
+              y: altar.y,
+              tx: bossCore.x,
+              ty: bossCore.y,
+              vx: 0,
+              vy: 0,
+              life: 0.65,
+              maxLife: 0.65,
+              size: 8,
+              color: '#ffd452',
+              kind: 'teleport_beam',
+            });
+          }
+          bossCore.bossShieldLayers = 0;
+          bossCore.bossShieldLayerHp = 0;
+          bossCore.pulseTimer = 0.5;
+          sound.playSpell('meteor');
+          this.spawnRing(bossCore.x, bossCore.y, '#ffbe3d', 86, 0.65);
+          this.spawnFloatText(bossCore.x, bossCore.y - 52, '⚡ 双坛共鸣 · 黑曜护盾粉碎!', '#ffe47a');
+          this.pendingAnnouncement = '⚡ 南北双符文祭坛共鸣！黑曜护盾彻底粉碎，熔岩魔堡已失去庇护！';
+        }
+      } else {
+        this.bossDualSealTimer = 0;
+      }
+    }
+
+    // Periodic 22s Molten Meteor lock-on targeting player's highest-troop node
+    // (paused while the Lava Citadel is frozen by Frost Nova!)
+    if (bossCore.frozenTimer > 0) return;
+    this.bossMeteorTimer -= dt;
+    if (this.bossMeteorTimer <= 0) {
+      const playerNodes = this.nodes.filter((n) => n.team === 'player');
+      if (playerNodes.length === 0) {
+        this.bossMeteorTimer = 4;
+        return;
+      }
+      playerNodes.sort((a, b) => b.garrisonHp - a.garrisonHp);
+      const target = playerNodes[0];
+      this.bossMeteorTimer = 22;
+
+      this.pendingSpells.push({
+        id: this.nextId++,
+        spellId: 'boss_meteor',
+        team: 'enemy1',
+        x: target.x,
+        y: target.y,
+        radius: 96,
+        delay: 2.8,
+        maxDelay: 2.8,
+        targetNodeId: target.id,
+        soldierDamage: 55,
+        castleDamage: 340,
+      });
+      this.spawnFloatText(target.x, target.y - 44, '☄ 暴君陨石锁定 (2.8s)!', '#ff8752');
+      this.pendingAnnouncement = `☄ 黑曜暴君锁定【${NODE_CONFIG[target.type].label}】！2.8 秒后陨石坠落，可拉兵撤离或开圣光壁垒格挡！`;
+    }
+  }
+
+  private detonateBossMeteor(p: PendingSpellEffect): void {
+    sound.playSpell('meteor');
+    this.spawnRing(p.x, p.y, '#ff3d1f', p.radius + 10, 0.62);
+    for (let i = 0; i < 28; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 45 + Math.random() * 165;
+      this.particles.push({
+        x: p.x,
+        y: p.y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        life: 0.5 + Math.random() * 0.25,
+        maxLife: 0.75,
+        size: 6 + Math.random() * 6,
+        color: i % 2 === 0 ? '#ff6f26' : '#ff2e2e',
+        kind: 'spark',
+      });
+    }
+
+    const soldierDmg = p.soldierDamage ?? 55;
+    let kills = 0;
+    for (const s of this.soldiers) {
+      if (s.team !== 'player' || s.hp <= 0) continue;
+      const pos = this.getSoldierPosition(s);
+      if (Math.hypot(pos.x - p.x, pos.y - p.y) <= p.radius + 10) {
+        const dmg = soldierDmg * this.getSoldierIncomingDamageMult(s, false);
+        s.hp -= dmg;
+        s.hitFlash = 0.24;
+        if (s.hp <= 0) kills++;
+      }
+    }
+
+    const castleDmg = p.castleDamage ?? 340;
+    for (const n of this.nodes) {
+      if (n.team !== 'player') continue;
+      if (Math.hypot(n.x - p.x, n.y - p.y) <= p.radius + NODE_CONFIG[n.type].radius * 0.55) {
+        if (n.shieldTimer > 0) {
+          this.spawnRing(n.x, n.y, '#ffe566', 74, 0.52);
+          this.spawnFloatText(n.x, n.y - 44, '🛡 圣盾完美格挡暴君陨石!', '#fff08a');
+          this.pendingAnnouncement = '🛡 圣光壁垒完美格挡了黑曜暴君的熔岩陨石！';
+          continue;
+        }
+        const unitHp = this.getUnitMaxHp('player');
+        const maxRemovable = Math.max(0, n.garrisonHp - unitHp);
+        const dmgHp = Math.min(maxRemovable, castleDmg);
+        if (dmgHp > 0) {
+          const prevDisp = this.getNodeDisplayTroops(n);
+          n.garrisonHp -= dmgHp;
+          this.syncNodeTroops(n);
+          n.hitFlash = 0.3;
+          const lost = Math.max(1, prevDisp - this.getNodeDisplayTroops(n));
+          this.spawnFloatText(n.x, n.y - 40, `☄ 暴君陨石 -${lost} 兵`, '#ff7759');
+        }
+      }
+    }
+    if (kills > 0) {
+      this.spawnFloatText(p.x, p.y - 18, `☄ 陨石波及 -${kills} 兵`, '#ff946b');
+    }
+  }
+
+  private shatterBossShieldLayer(bossCore: NodeState, reason: string, sourceNode?: NodeState): void {
+    const layers = bossCore.bossShieldLayers ?? 0;
+    if (layers <= 0) return;
+    const nextLayers = Math.max(0, layers - 1);
+    bossCore.bossShieldLayers = nextLayers;
+    bossCore.bossShieldLayerHp = nextLayers > 0 ? (bossCore.bossShieldLayerMaxHp ?? 300) : 0;
+    bossCore.pulseTimer = 0.45;
+    bossCore.hitFlash = 0.25;
+
+    if (sourceNode) {
+      this.particles.push({
+        x: sourceNode.x,
+        y: sourceNode.y,
+        tx: bossCore.x,
+        ty: bossCore.y,
+        vx: 0,
+        vy: 0,
+        life: 0.6,
+        maxLife: 0.6,
+        size: 7.5,
+        color: '#ffbe47',
+        kind: 'teleport_beam',
+      });
+    }
+
+    sound.playSpell('meteor');
+    this.spawnRing(bossCore.x, bossCore.y, '#ff9a36', 82, 0.58);
+    for (let i = 0; i < 18; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 50 + Math.random() * 110;
+      this.particles.push({
+        x: bossCore.x,
+        y: bossCore.y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        life: 0.45,
+        maxLife: 0.45,
+        size: 5.5,
+        color: i % 2 === 0 ? '#ff6a2b' : '#ffe066',
+        kind: 'spark',
+      });
+    }
+
+    if (nextLayers === 0) {
+      this.spawnFloatText(bossCore.x, bossCore.y - 52, `🔥 ${reason} · 黑曜护盾彻底粉碎!`, '#ffe47a');
+      this.pendingAnnouncement = `🔥 ${reason}！熔岩魔堡黑曜护盾彻底粉碎，全军总攻！`;
+    } else {
+      this.spawnFloatText(
+        bossCore.x,
+        bossCore.y - 52,
+        `💥 ${reason} · 护盾剩 ${nextLayers} 层`,
+        '#ffb85c'
+      );
+      this.pendingAnnouncement = `💥 ${reason}！黑曜护盾碎裂一层（剩余 ${nextLayers}/${bossCore.bossMaxShieldLayers ?? 3} 层）！`;
+    }
+  }
+
+  private applyBossCoreDamage(target: NodeState, rawDmg: number): number {
+    if (!target.isBossCore || target.team === 'player') return rawDmg;
+    const layers = target.bossShieldLayers ?? 0;
+    if (layers <= 0) return rawDmg;
+
+    const reduction = Math.min(0.75, layers * 0.25);
+    const shieldHp = (target.bossShieldLayerHp ?? 300) - rawDmg;
+    if (shieldHp <= 0) {
+      this.shatterBossShieldLayer(target, '强攻破盾');
+    } else {
+      target.bossShieldLayerHp = shieldHp;
+    }
+    return rawDmg * (1 - reduction);
   }
 
   private detonateMeteor(p: PendingSpellEffect): void {
@@ -1423,7 +1815,8 @@ export class GameEngine {
       if (Math.hypot(n.x - p.x, n.y - p.y) <= p.radius + NODE_CONFIG[n.type].radius * 0.6) {
         const unitHp = this.getUnitMaxHp(n.team);
         const maxRemovable = Math.max(0, n.garrisonHp - unitHp);
-        const dmgHp = Math.min(maxRemovable, castleDmg);
+        const effectiveCastleDmg = this.applyBossCoreDamage(n, castleDmg);
+        const dmgHp = Math.min(maxRemovable, effectiveCastleDmg);
         if (dmgHp > 0) {
           const prevDisp = this.getNodeDisplayTroops(n);
           n.garrisonHp -= dmgHp;
@@ -1458,7 +1851,8 @@ export class GameEngine {
 
       if (n.team === 'neutral' || n.frozenTimer > 0) continue;
       const cfg = NODE_CONFIG[n.type];
-      let rate = cfg.prodRates[n.level - 1] * this.getTeamProdMult(n.team);
+      const baseRate = n.isBossCore && n.team !== 'player' ? 1.85 : cfg.prodRates[n.level - 1];
+      let rate = baseRate * this.getTeamProdMult(n.team);
       if (
         n.team === 'player' &&
         this.relics.frontlineLevyProdBonus > 0 &&
@@ -1584,6 +1978,8 @@ export class GameEngine {
     }
     if (isRoadMelee && s.team === 'player') {
       mult *= this.relics.roadMeleeDmgTakenMult; // C1: Serrated Shield -18%
+    } else if (isRoadMelee && (s.team === 'enemy1' || s.team === 'enemy2') && this.eliteAffixes.has('iron_march')) {
+      mult *= 0.8; // Elite affix: Iron March -20% melee damage taken
     }
     return mult;
   }
@@ -1921,7 +2317,8 @@ export class GameEngine {
           defMult = Math.max(0.65, defMult * (1 - this.relics.siegeIgnoreDefRatio));
         }
 
-        const dmg = (s.attack * this.getTeamAttackMult(s.team)) / defMult;
+        const rawDmg = (s.attack * this.getTeamAttackMult(s.team)) / defMult;
+        const dmg = this.applyBossCoreDamage(target, rawDmg);
         target.garrisonHp -= dmg;
         this.syncNodeTroops(target);
         target.hitFlash = 0.14;
@@ -2019,6 +2416,32 @@ export class GameEngine {
 
     if (isPlayerCap && prevTeam !== 'player') {
       this.stats.nodesCaptured++;
+
+      // Boss Mechanics: Capturing a Rune Seal Altar shatters 1 Obsidian Shield layer!
+      if (target.isBossSealAltar && !target.bossSealClaimed) {
+        const bossCore = this.getBossCoreNode();
+        if (bossCore && bossCore.team !== 'player' && (bossCore.bossShieldLayers ?? 0) > 0) {
+          target.bossSealClaimed = true;
+          this.shatterBossShieldLayer(bossCore, '符文祭坛削盾', target);
+        }
+      }
+
+      // Boss Mechanics: Capturing the Lava Citadel core stops Boss meteors & shakes remaining outposts!
+      if (target.isBossCore) {
+        target.bossShieldLayers = 0;
+        target.bossShieldLayerHp = 0;
+        this.pendingSpells = this.pendingSpells.filter((ps) => ps.spellId !== 'boss_meteor');
+        this.pendingAnnouncement = '👑 熔岩魔堡已被攻破！黑曜暴君陨石停止，敌军全线动摇！';
+        for (const n of this.nodes) {
+          if (n.team !== 'player' && n.team !== 'neutral' && n.id !== target.id) {
+            const eUnitHp = this.getUnitMaxHp(n.team);
+            n.garrisonHp = Math.max(eUnitHp, n.garrisonHp * 0.5);
+            this.syncNodeTroops(n);
+            n.hitFlash = 0.3;
+            this.spawnRing(n.x, n.y, '#ffbe3d', 52, 0.45);
+          }
+        }
+      }
 
       // L7: Siege Ram shockwave to nearest enemy node on capture
       if (this.relics.siegeShockwaveDamage > 0) {

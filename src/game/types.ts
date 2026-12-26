@@ -8,6 +8,10 @@ export type DifficultyId = 'casual' | 'standard' | 'hard' | 'master';
 
 export type AiPersonality = 'expander' | 'raider' | 'turtle';
 
+export type EliteAffixId = 'iron_march' | 'swift_march' | 'shadow_mage' | 'fortified_wilds';
+
+export type BossId = 'obsidian_tyrant';
+
 export type SpellId =
   | 'holy_shield'
   | 'meteor'
@@ -127,6 +131,14 @@ export interface NodeState {
   siegeRetaliateTimer: number;
   pulseTimer: number;
   hitFlash: number;
+  /** Phase 2C: Boss core & rune seal altar state */
+  isBossCore?: boolean;
+  isBossSealAltar?: boolean;
+  bossShieldLayers?: number;
+  bossMaxShieldLayers?: number;
+  bossShieldLayerHp?: number;
+  bossShieldLayerMaxHp?: number;
+  bossSealClaimed?: boolean;
 }
 
 export interface EdgeState {
@@ -238,7 +250,7 @@ export interface ProjectileState {
 
 export interface PendingSpellEffect {
   id: number;
-  spellId: SpellId;
+  spellId: SpellId | 'shadow_rain' | 'boss_meteor';
   team: Exclude<TeamId, 'neutral'>;
   x: number;
   y: number;
@@ -317,6 +329,8 @@ export interface MapNodeBlueprint {
   troops: number;
   level?: 1 | 2 | 3;
   altarBuff?: AltarBuffType;
+  isBossCore?: boolean;
+  isBossSealAltar?: boolean;
 }
 
 export interface MapEdgeBlueprint {

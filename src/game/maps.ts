@@ -461,6 +461,88 @@ export const MAPS: MapBlueprint[] = [
       { from: 'n_south', to: 'n_center', curve: 0 },
     ],
   },
+
+  // 9. Obsidian Citadel (Act 3 Mechanized Final Boss Arena: 黑曜暴君 · 熔岩魔堡)
+  {
+    id: 'obsidian_citadel',
+    name: '熔岩魔堡',
+    modeTag: 'Boss 机制战',
+    description:
+      '黑曜暴君坐镇 4 级熔岩魔堡并附带 3 层黑曜护盾：占领南北双符文祭坛可逐层削盾（或强攻破盾），并留意每 22 秒的暴君陨石点名！',
+    theme: 'highland',
+    enemies: [{ team: 'enemy1', personality: 'turtle' }],
+    nodes: [
+      { id: 'p_main', type: 'camp', team: 'player', x: 135, y: 360, troops: 28, level: 1 },
+      { id: 'p_north', type: 'camp', team: 'player', x: 280, y: 175, troops: 14, level: 1 },
+      { id: 'p_south', type: 'tower', team: 'player', x: 280, y: 545, troops: 12, level: 1 },
+
+      { id: 'm_nw', type: 'camp', team: 'neutral', x: 470, y: 205, troops: 12, level: 1 },
+      { id: 'm_mid', type: 'spire', team: 'neutral', x: 495, y: 360, troops: 14, level: 1 },
+      { id: 'm_sw', type: 'camp', team: 'neutral', x: 470, y: 515, troops: 12, level: 1 },
+
+      {
+        id: 'seal_north',
+        type: 'altar',
+        team: 'neutral',
+        x: 740,
+        y: 135,
+        troops: 16,
+        altarBuff: 'attack',
+        isBossSealAltar: true,
+      },
+      { id: 'm_gate', type: 'fortress', team: 'neutral', x: 725, y: 360, troops: 18, level: 1 },
+      {
+        id: 'seal_south',
+        type: 'altar',
+        team: 'neutral',
+        x: 740,
+        y: 585,
+        troops: 16,
+        altarBuff: 'production',
+        isBossSealAltar: true,
+      },
+
+      { id: 'e_north', type: 'tower', team: 'enemy1', x: 945, y: 195, troops: 14, level: 2 },
+      { id: 'e_south', type: 'camp', team: 'enemy1', x: 945, y: 525, troops: 16, level: 1 },
+      {
+        id: 'boss_core',
+        type: 'fortress',
+        team: 'enemy1',
+        x: 1110,
+        y: 360,
+        troops: 38,
+        level: 3,
+        isBossCore: true,
+      },
+    ],
+    edges: [
+      { from: 'p_main', to: 'p_north', curve: -20 },
+      { from: 'p_main', to: 'p_south', curve: 20 },
+      { from: 'p_main', to: 'm_mid', curve: 0 },
+      { from: 'p_north', to: 'm_nw', curve: -14 },
+      { from: 'p_north', to: 'm_mid', curve: 10 },
+      { from: 'p_south', to: 'm_sw', curve: 14 },
+      { from: 'p_south', to: 'm_mid', curve: -10 },
+
+      { from: 'm_nw', to: 'seal_north', curve: -20 },
+      { from: 'm_nw', to: 'm_mid', curve: 10 },
+      { from: 'm_nw', to: 'm_gate', curve: -12 },
+      { from: 'm_sw', to: 'seal_south', curve: 20 },
+      { from: 'm_sw', to: 'm_mid', curve: -10 },
+      { from: 'm_sw', to: 'm_gate', curve: 12 },
+      { from: 'm_mid', to: 'm_gate', curve: 0 },
+      { from: 'seal_north', to: 'm_gate', curve: 14 },
+      { from: 'seal_south', to: 'm_gate', curve: -14 },
+
+      { from: 'seal_north', to: 'e_north', curve: -18 },
+      { from: 'seal_south', to: 'e_south', curve: 18 },
+      { from: 'm_gate', to: 'e_north', curve: -14 },
+      { from: 'm_gate', to: 'e_south', curve: 14 },
+      { from: 'm_gate', to: 'boss_core', curve: 0 },
+      { from: 'e_north', to: 'boss_core', curve: -24 },
+      { from: 'e_south', to: 'boss_core', curve: 24 },
+    ],
+  },
 ];
 
 export function sampleQuadCurve(a: Vec2, c: Vec2, b: Vec2, t: number): Vec2 {

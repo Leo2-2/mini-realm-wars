@@ -1,3 +1,4 @@
+import { getEliteAffixDef } from './affixes';
 import { DIFFICULTIES } from './constants';
 import {
   getNodeEnemyBoost,
@@ -76,6 +77,7 @@ export class RunUIController {
   private mapObserver: ResizeObserver | null = null;
   private pendingRafId: number | null = null;
   private relicDismissCleanup: (() => void) | null = null;
+  public devUnlockAllNodes = false;
 
   constructor(container: HTMLElement, callbacks: RunUICallbacks) {
     this.container = container;
@@ -602,11 +604,12 @@ export class RunUIController {
 
       for (const node of layerNodes) {
         const isReachable = reachableIds.has(node.id);
+        const canEnter = isReachable || this.devUnlockAllNodes;
         const isCurrent = run.currentNodeId === node.id;
         const isCleared = node.cleared;
 
         const nodeWrap = document.createElement('div');
-        nodeWrap.className = `map-node-wrap${isReachable ? ' is-reachable' : ''}${isCleared ? ' is-cleared' : ''}${isCurrent ? ' is-current' : ''}`;
+        nodeWrap.className = `map-node-wrap${isReachable ? ' is-reachable' : ''}${this.devUnlockAllNodes && !isReachable ? ' is-dev-unlocked' : ''}${isCleared ? ' is-cleared' : ''}${isCurrent ? ' is-current' : ''}`;
 
         const btn = document.createElement('button');
         const stateClass = isReachable
@@ -615,17 +618,19 @@ export class RunUIController {
             ? 'current'
             : isCleared
               ? 'cleared'
-              : 'locked';
+              : this.devUnlockAllNodes
+                ? 'dev-unlocked'
+                : 'locked';
 
         const isCombat = node.type === 'battle' || node.type === 'elite' || node.type === 'boss';
         const boost = isCombat ? getNodeEnemyBoost(run, node) : null;
 
         btn.className = `map-node-btn type-${node.type} ${stateClass}`;
-        btn.disabled = !isReachable;
+        btn.disabled = !canEnter;
         btn.dataset.nodeId = node.id;
         btn.dataset.depth = String(node.depth);
         btn.dataset.nodeType = node.type;
-        btn.dataset.reachable = isReachable ? 'true' : 'false';
+        btn.dataset.reachable = canEnter ? 'true' : 'false';
         btn.dataset.cleared = isCleared ? 'true' : 'false';
         btn.dataset.current = isCurrent ? 'true' : 'false';
         btn.title = `${node.title} — ${node.subtitle}${boost?.label ? ` | 敌军强化：${boost.label}` : ''}`;
@@ -636,11 +641,11 @@ export class RunUIController {
           ${isCleared ? '<span class="map-node-check">✓</span>' : ''}
         `;
 
-        if (isReachable) {
+        if (canEnter) {
           btn.addEventListener('click', () => {
             this.callbacks.onEnterNode(node.id);
           });
-          if (!scrollTargetEl) {
+          if (isReachable && !scrollTargetEl) {
             scrollTargetEl = nodeWrap;
           }
         } else if (isCurrent && !scrollTargetEl) {
@@ -652,11 +657,34 @@ export class RunUIController {
             ? `<div class="node-boost-tag">☠ ${boost.label}</div>`
             : '';
 
+        const affixLine =
+          node.type === 'elite' && node.eliteAffixes && node.eliteAffixes.length > 0
+            ? `<div class="node-affixes-row">${node.eliteAffixes
+                .map((afId) => {
+                  const af = getEliteAffixDef(afId);
+                  return `<span class="node-affix-chip" style="border-color:${af.color}" title="${af.name}：${af.desc}">${af.icon} ${af.name}</span>`;
+                })
+                .join('')}</div>`
+            : '';
+
+        const bossMechLine =
+          node.type === 'boss' && node.bossId === 'obsidian_tyrant'
+            ? `<div class="node-boss-mech-tag" title="4级熔岩魔堡初始带3层黑曜护盾（占领南北双符文祭坛削盾或强攻破盾），每22秒向驻军最多据点点名延迟陨石">🛡 3层黑曜护盾 · ☄ 22s陨石</div>`
+            : '';
+
+        const affixTooltip =
+          node.eliteAffixes && node.eliteAffixes.length > 0
+            ? ` | 精英词条：${node.eliteAffixes.map((id) => `${getEliteAffixDef(id).name}(${getEliteAffixDef(id).shortTag})`).join('、')}`
+            : '';
+        btn.title = `${node.title} — ${node.subtitle}${boost?.label ? ` | 敌军强化：${boost.label}` : ''}${affixTooltip}`;
+
         const label = document.createElement('div');
         label.className = 'map-node-label';
         label.innerHTML = `
           <div class="map-node-title">${node.title}</div>
           <div class="map-node-sub">${meta.badge}${node.type === 'elite' ? ' · 75G' : node.type === 'battle' ? ' · 40G' : node.type === 'boss' ? ' · 110G' : ''}</div>
+          ${affixLine}
+          ${bossMechLine}
           ${boostLine}
         `;
 

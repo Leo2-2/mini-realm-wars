@@ -76,9 +76,10 @@ export function applyMapVariant(base: MapBlueprint, variant?: MapVariantConfig):
   }
 
   // Rotate neutral altar buff deterministically based on swapSeed for fresh tactical priorities
+  // (skip Boss Rune Seal Altars so their dedicated boss-fight buffs stay intact)
   let altarIdx = 0;
   for (const n of nodes) {
-    if (n.team === 'neutral' && n.type === 'altar') {
+    if (n.team === 'neutral' && n.type === 'altar' && !n.isBossSealAltar) {
       n.altarBuff = ALTAR_BUFFS[(variant.swapSeed + altarIdx) % ALTAR_BUFFS.length];
       altarIdx++;
     }

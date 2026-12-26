@@ -38,6 +38,7 @@ class SpriteStore {
     tasks.push(this.loadOne('b_tower_base', '/sprites/buildings/tower_base.png'));
     tasks.push(this.loadOne('b_spire_base', '/sprites/buildings/spire_base.png'));
     tasks.push(this.loadOne('b_altar_base', '/sprites/buildings/altar_base.png'));
+    tasks.push(this.loadOne('b_boss_obsidian', '/sprites/buildings/boss_obsidian.png'));
 
     const factions: UnitFactionKey[] = ['human', 'elf', 'orc', 'undead'];
     for (const fac of factions) {
@@ -81,6 +82,10 @@ class SpriteStore {
       return this.images.get(`b_${type}_${team}`) ?? this.images.get(`b_${type}_player`) ?? null;
     }
     return this.images.get(`b_${type}_base`) ?? null;
+  }
+
+  public getBossObsidian(): HTMLImageElement | null {
+    return this.images.get('b_boss_obsidian') ?? null;
   }
 
   public getUnit(team: Exclude<TeamId, 'neutral'>, frame: 0 | 1 | 2): HTMLImageElement | null {

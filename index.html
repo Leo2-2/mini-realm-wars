@@ -48,6 +48,7 @@
           <div class="stat-pill hidden enemy-boost-pill" id="enemy-boost-pill" title="远征精英/Boss 公开数值强化（四档 AI 难度间零数值差）">
             <span>☠</span><strong id="stat-enemy-boost"></strong>
           </div>
+          <div class="affix-bar hidden" id="affix-bar"></div>
         </div>
 
         <div class="top-right">
@@ -64,6 +65,9 @@
 
         <!-- 战斗内圣物徽章条（点击/悬停查看详情） -->
         <div id="battle-relics-bar" class="battle-relics-bar hidden"></div>
+
+        <!-- 机制型 Boss 顶部状态条（黑曜护盾层数与陨石倒计时） -->
+        <div id="boss-hud-banner" class="boss-hud-banner hidden"></div>
 
         <!-- 暂停观察浮层提示（不遮挡视野，允许点击据点查看） -->
         <div id="pause-banner" class="hidden">
@@ -130,6 +134,8 @@
           </div>
         </div>
       </div>
+      <!-- 开发者跳关与测试面板挂点 -->
+      <div id="dev-tools-root"></div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

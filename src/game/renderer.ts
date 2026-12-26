@@ -158,9 +158,10 @@ export class GameRenderer {
       ctx.drawImage(this.terrainCache, 0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     }
 
-    // 2. Ground overlays (flowers, tower ranges, road buffs/hazards, supply lines, pending spell rings, drag preview)
+    // 2. Ground overlays (flowers, tower ranges, boss seal chains, road buffs/hazards, supply lines, pending spell rings, drag preview)
     this.drawGroundFlowers(engine.scenery, engine.map.theme);
     this.drawTowerRanges(engine, input);
+    this.drawBossSealChains(engine);
     this.drawRoadEffects(engine);
     this.drawSupplyLines(engine);
     this.drawDragPreview(engine, input);
@@ -931,6 +932,26 @@ export class GameRenderer {
     ctx.translate(n.x, n.y);
     ctx.scale(bounce, bounce);
 
+    if (n.isBossCore) {
+      const bossImg = sprites.getBossObsidian();
+      if (bossImg) {
+        const targetH = 142;
+        const aspect = bossImg.width / Math.max(1, bossImg.height);
+        const drawW = targetH * aspect;
+        ctx.drawImage(bossImg, -drawW / 2, -targetH * 0.72, drawW, targetH);
+      } else {
+        this.drawObsidianCitadelCartoon(n);
+      }
+      if (n.hitFlash > 0) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.65, n.hitFlash * 2.5)})`;
+        ctx.beginPath();
+        ctx.arc(0, -14, cfg.radius * 1.12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+
     const img = sprites.getBuilding(n.type, n.team);
     if (img) {
       const targetH =
@@ -983,21 +1004,85 @@ export class GameRenderer {
       ctx.save();
       ctx.translate(n.x, n.y);
 
-      // Altar buff clear readable pill tag
+      // Boss Core Obsidian Shield layers & status crown
+      if (n.isBossCore && n.team !== 'player') {
+        const layers = n.bossShieldLayers ?? 0;
+        if (layers > 0) {
+          ctx.save();
+          for (let li = 0; li < layers; li++) {
+            const rad = cfg.radius * (1.28 + li * 0.17);
+            ctx.strokeStyle = li === layers - 1 ? '#ff7a33' : '#b76bff';
+            ctx.lineWidth = 3.2;
+            ctx.globalAlpha = 0.85 - li * 0.14;
+            ctx.setLineDash([16, 9]);
+            ctx.lineDashOffset = (li % 2 === 0 ? -1 : 1) * this.animTime * (26 + li * 8);
+            ctx.beginPath();
+            ctx.arc(0, -12, rad, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+
+        const shieldIcons = layers > 0 ? '🛡'.repeat(layers) : '破盾!';
+        const bossLabel = `👑 Lv.4 熔岩魔堡 · ${shieldIcons}`;
+        ctx.save();
+        ctx.font = '900 12px system-ui, sans-serif';
+        const tw = ctx.measureText(bossLabel).width;
+        const pw = tw + 16;
+        const ph = 22;
+        const py = -104;
+        ctx.fillStyle = layers > 0 ? 'rgba(42, 16, 20, 0.94)' : 'rgba(64, 34, 10, 0.94)';
+        ctx.strokeStyle = layers > 0 ? '#ff6a33' : '#ffd84d';
+        ctx.lineWidth = 2.2;
+        this.roundRect(-pw / 2, py, pw, ph, 11);
+        ctx.fill();
+        ctx.stroke();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = layers > 0 ? '#ffe6cc' : '#fff4a8';
+        ctx.fillText(bossLabel, 0, py + ph / 2 + 0.5);
+
+        // Shield layer brute-force wear micro bar when damaged
+        if (layers > 0 && n.bossShieldLayerMaxHp && n.bossShieldLayerHp !== undefined) {
+          const ratio = Math.max(0, Math.min(1, n.bossShieldLayerHp / n.bossShieldLayerMaxHp));
+          if (ratio < 0.995) {
+            const bw = 64;
+            ctx.fillStyle = 'rgba(20, 10, 14, 0.85)';
+            this.roundRect(-bw / 2, py + ph + 4, bw, 5, 2.5);
+            ctx.fill();
+            ctx.fillStyle = '#ff8b3d';
+            this.roundRect(-bw / 2, py + ph + 4, bw * ratio, 5, 2.5);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      // Altar buff clear readable pill tag (highlights Rune Seal Altars in Boss Arena)
       if (n.type === 'altar' && n.altarBuff) {
         const isAtk = n.altarBuff === 'attack';
         const isSpd = n.altarBuff === 'speed';
-        const label = isAtk ? '⚔ 攻+25%' : isSpd ? '⚡ 速+30%' : '✦ 产+35%';
-        const accent = isAtk ? '#ff8b47' : isSpd ? '#4ee4ff' : '#63ed82';
+        const bossCore = engine.getBossCoreNode();
+        const isActiveSeal =
+          Boolean(n.isBossSealAltar) &&
+          Boolean(bossCore && bossCore.team !== 'player' && (bossCore.bossShieldLayers ?? 0) > 0);
+        const baseTag = isAtk ? '⚔ 攻+25%' : isSpd ? '⚡ 速+30%' : '✦ 产+35%';
+        const label = isActiveSeal
+          ? n.team === 'player'
+            ? `🔓 已破封 · ${baseTag}`
+            : `⚡ 削盾祭坛 · ${baseTag}`
+          : baseTag;
+        const accent = isActiveSeal ? '#ffb738' : isAtk ? '#ff8b47' : isSpd ? '#4ee4ff' : '#63ed82';
         ctx.save();
         ctx.font = '900 11.5px system-ui, sans-serif';
         const tw = ctx.measureText(label).width;
         const pw = tw + 14;
         const ph = 20;
         const py = -72;
-        ctx.fillStyle = n.team === 'neutral' ? 'rgba(34, 24, 18, 0.84)' : 'rgba(28, 20, 14, 0.94)';
+        ctx.fillStyle = n.team === 'neutral' ? 'rgba(34, 24, 18, 0.86)' : 'rgba(28, 20, 14, 0.95)';
         ctx.strokeStyle = accent;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = isActiveSeal ? 2.4 : 2;
         this.roundRect(-pw / 2, py, pw, ph, 10);
         ctx.fill();
         ctx.stroke();
@@ -1051,12 +1136,13 @@ export class GameRenderer {
         ctx.restore();
       }
 
-      // Level stars above building
+      // Level stars above building (4 lava-gold stars for Boss Core)
       if (n.type !== 'altar') {
-        const starY = n.type === 'tower' || n.type === 'spire' ? -78 : -68;
-        for (let i = 0; i < n.level; i++) {
-          const sx = (i - (n.level - 1) / 2) * 13;
-          ctx.fillStyle = '#ffd43b';
+        const starCount = n.isBossCore ? 4 : n.level;
+        const starY = n.isBossCore ? -80 : n.type === 'tower' || n.type === 'spire' ? -78 : -68;
+        for (let i = 0; i < starCount; i++) {
+          const sx = (i - (starCount - 1) / 2) * 13;
+          ctx.fillStyle = n.isBossCore ? '#ff6a33' : '#ffd43b';
           ctx.strokeStyle = INK;
           ctx.lineWidth = 1.8;
           ctx.beginPath();
@@ -1521,25 +1607,219 @@ export class GameRenderer {
     }
   }
 
-  private drawPendingSpells(engine: GameEngine): void {
+  private drawBossSealChains(engine: GameEngine): void {
+    const bossCore = engine.getBossCoreNode();
+    if (!bossCore || bossCore.team === 'player' || (bossCore.bossShieldLayers ?? 0) <= 0) return;
+
     const ctx = this.ctx;
-    for (const p of engine.pendingSpells) {
-      const progress = 1 - p.delay / p.maxDelay;
+    for (const altar of engine.nodes) {
+      if (!altar.isBossSealAltar) continue;
+      const isPlayerHeld = altar.team === 'player';
+      const mx = (altar.x + bossCore.x) / 2;
+      const my = (altar.y + bossCore.y) / 2 + (altar.y < bossCore.y ? -26 : 26);
+
       ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.fillStyle = 'rgba(255, 80, 36, 0.22)';
-      ctx.strokeStyle = '#ff5a26';
-      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+      ctx.moveTo(altar.x, altar.y);
+      ctx.quadraticCurveTo(mx, my, bossCore.x, bossCore.y);
+      ctx.strokeStyle = isPlayerHeld ? 'rgba(255, 224, 102, 0.42)' : 'rgba(255, 78, 38, 0.52)';
+      ctx.lineWidth = isPlayerHeld ? 4 : 6;
+      ctx.setLineDash([12, 10]);
+      ctx.lineDashOffset = (isPlayerHeld ? -1 : 1) * this.animTime * 42;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+  }
+
+  private drawObsidianCitadelCartoon(n: NodeState): void {
+    const ctx = this.ctx;
+    const lavaPulse = 0.72 + Math.sin(this.animTime * 4.5) * 0.28;
+    const isPlayerOwned = n.team === 'player';
+
+    // Molten lava moat ring
+    ctx.save();
+    ctx.fillStyle = isPlayerOwned ? 'rgba(65, 165, 255, 0.35)' : `rgba(255, 82, 24, ${0.35 * lavaPulse})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 16, 62, 29, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = isPlayerOwned ? '#5fb4ff' : '#ff6b2b';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Base dark obsidian plinth
+    ctx.fillStyle = '#2d2430';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-48, 12);
+    ctx.lineTo(-42, -26);
+    ctx.lineTo(42, -26);
+    ctx.lineTo(48, 12);
+    ctx.quadraticCurveTo(0, 26, -48, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Left & right spiky obsidian flanking towers
+    for (const side of [-1, 1]) {
+      const tx = side * 34;
+      ctx.fillStyle = '#3b2e40';
+      ctx.beginPath();
+      ctx.moveTo(tx - 13, 6);
+      ctx.lineTo(tx - 11, -42);
+      ctx.lineTo(tx, -62);
+      ctx.lineTo(tx + 11, -42);
+      ctx.lineTo(tx + 13, 6);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      ctx.strokeStyle = '#ffdf6b';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(0, 0, p.radius * (1 - progress * 0.85), 0, Math.PI * 2);
-      ctx.stroke();
+      // Glowing magma slit
+      ctx.fillStyle = isPlayerOwned ? '#74d1ff' : `rgba(255, 132, 38, ${lavaPulse})`;
+      ctx.fillRect(tx - 2.5, -34, 5, 15);
+    }
+
+    // Central grand obsidian keep with volcanic crown horns
+    ctx.fillStyle = '#47364d';
+    ctx.beginPath();
+    ctx.moveTo(-25, 10);
+    ctx.lineTo(-22, -52);
+    ctx.lineTo(-12, -74);
+    ctx.lineTo(0, -56);
+    ctx.lineTo(12, -74);
+    ctx.lineTo(22, -52);
+    ctx.lineTo(25, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Central molten furnace eye / volcanic core
+    const coreGrad = ctx.createRadialGradient(0, -34, 2, 0, -34, 15);
+    if (isPlayerOwned) {
+      coreGrad.addColorStop(0, '#e6f7ff');
+      coreGrad.addColorStop(0.5, '#59baff');
+      coreGrad.addColorStop(1, '#1d5bbf');
+    } else {
+      coreGrad.addColorStop(0, '#fff29e');
+      coreGrad.addColorStop(0.5, '#ff7e29');
+      coreGrad.addColorStop(1, '#b81d18');
+    }
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(0, -34, 11 * (0.94 + lavaPulse * 0.08), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Arched iron gate at base
+    ctx.fillStyle = '#1b1218';
+    ctx.beginPath();
+    ctx.arc(0, 8, 12, Math.PI, 0);
+    ctx.lineTo(12, 16);
+    ctx.lineTo(-12, 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = isPlayerOwned ? '#75c4ff' : '#ff8a3d';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawPendingSpells(engine: GameEngine): void {
+    const ctx = this.ctx;
+    for (const p of engine.pendingSpells) {
+      const progress = Math.max(0, Math.min(1, 1 - p.delay / p.maxDelay));
+      ctx.save();
+      ctx.translate(p.x, p.y);
+
+      if (p.spellId === 'shadow_rain') {
+        ctx.fillStyle = 'rgba(155, 58, 235, 0.24)';
+        ctx.strokeStyle = '#c46bff';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ff6aa8';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * (1 - progress * 0.85), 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.font = '900 12.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3.5;
+        const txt = `🔮 暗影箭雨 ${p.delay.toFixed(1)}s`;
+        ctx.strokeText(txt, 0, -p.radius - 8);
+        ctx.fillStyle = '#f0c2ff';
+        ctx.fillText(txt, 0, -p.radius - 8);
+      } else if (p.spellId === 'boss_meteor') {
+        const pulse = 0.85 + Math.sin(this.animTime * 14) * 0.15;
+        ctx.fillStyle = `rgba(255, 42, 22, ${0.18 + progress * 0.2})`;
+        ctx.strokeStyle = '#ff3d24';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([10, 6]);
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Contracting impact ring
+        ctx.strokeStyle = '#ffdf5e';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(8, p.radius * (1 - progress)), 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Falling magma meteor in the last 0.85s
+        if (p.delay <= 0.85) {
+          const ft = 1 - p.delay / 0.85;
+          const mx = (1 - ft) * 140;
+          const my = -(1 - ft) * 260;
+          ctx.strokeStyle = 'rgba(255, 122, 42, 0.72)';
+          ctx.lineWidth = 10;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(mx + 34, my - 62);
+          ctx.lineTo(mx, my);
+          ctx.stroke();
+          ctx.fillStyle = '#ff5724';
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(mx, my, 17, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        ctx.font = '900 13.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4;
+        const txt = `☄ 暴君陨石 ${p.delay.toFixed(1)}s`;
+        ctx.strokeText(txt, 0, -p.radius - 10);
+        ctx.fillStyle = '#ffbe70';
+        ctx.fillText(txt, 0, -p.radius - 10);
+      } else {
+        ctx.fillStyle = 'rgba(255, 80, 36, 0.22)';
+        ctx.strokeStyle = '#ff5a26';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffdf6b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * (1 - progress * 0.85), 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }

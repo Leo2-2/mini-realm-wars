@@ -40,14 +40,14 @@ export const ACT_META: Record<
   },
   3: {
     name: '第三幕 · 焦土王座',
-    subtitle: '巅峰冲刺与终局决战',
+    subtitle: '巅峰冲刺与机制终局 Boss 战',
     themeLabel: '高地裂谷',
-    bossMapId: 'triad_citadel',
+    bossMapId: 'obsidian_citadel',
     boss: {
       id: 'obsidian_tyrant',
-      name: '黑曜暴君 · 终局守关战',
+      name: '黑曜暴君 · 熔岩魔堡',
       title: '黑曜暴君 · 熔岩魔堡',
-      note: '第三幕终局 Boss：击败即可通关三幕 36 层远征！（Phase 2C 升级为黑曜护盾与陨石机制 Boss）',
+      note: '机制型终局 Boss：4 级熔岩魔堡初始带 3 层黑曜护盾（占领南北双符文祭坛可削盾，亦可强攻破盾），每 22 秒向你驻军最多据点点名延迟陨石！',
     },
   },
 };

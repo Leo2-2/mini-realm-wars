@@ -1,7 +1,9 @@
 import './style.css';
+import { getEliteAffixDef } from './game/affixes';
 import { AiCommander } from './game/ai';
 import { sound } from './game/audio';
 import { DIFFICULTIES, FIXED_DT, NODE_CONFIG, TEAM_COLORS, UNIT_STATS_BY_TEAM } from './game/constants';
+import { DevToolsUI } from './game/devUI';
 import { GameEngine } from './game/engine';
 import {
   buildBattleConfig,
@@ -9,6 +11,11 @@ import {
   claimReward,
   clearActiveRun,
   completeBattleVictory,
+  devGrantRelic,
+  devJumpToNodeType,
+  devModifyRun,
+  devStartCustomBattle,
+  devSwitchAct,
   enterNode,
   finishEvent,
   handleBattleDefeat,
@@ -27,9 +34,9 @@ import { GameRenderer } from './game/renderer';
 import { EXPEDITION_MAX_ACTS, EXPEDITION_MAX_DEPTH } from './game/runData';
 import { RunState } from './game/runTypes';
 import { RunUIController } from './game/runUI';
-import { getSpellDef } from './game/spells';
+import { getSpellDef, SIGNATURE_SPELL_ID } from './game/spells';
 import { sprites } from './game/sprites';
-import { DifficultyId, NodeState, RelicId } from './game/types';
+import { DifficultyId, EliteAffixId, NodeState, RelicId } from './game/types';
 
 // DOM refs
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -49,7 +56,9 @@ const altarPillEl = document.getElementById('altar-pill') as HTMLElement;
 const statAltarEl = document.getElementById('stat-altar') as HTMLElement;
 const enemyBoostPillEl = document.getElementById('enemy-boost-pill') as HTMLElement;
 const statEnemyBoostEl = document.getElementById('stat-enemy-boost') as HTMLElement;
+const affixBarEl = document.getElementById('affix-bar') as HTMLElement;
 const battleRelicsBarEl = document.getElementById('battle-relics-bar') as HTMLElement;
+const bossHudBannerEl = document.getElementById('boss-hud-banner') as HTMLElement;
 
 const btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement;
 const btnPause = document.getElementById('btn-pause') as HTMLButtonElement;
@@ -62,6 +71,7 @@ const toastEl = document.getElementById('toast') as HTMLElement;
 const spellsDock = document.getElementById('spells-dock') as HTMLElement;
 
 const runShell = document.getElementById('run-shell') as HTMLElement;
+const devToolsRoot = document.getElementById('dev-tools-root') as HTMLElement;
 
 const battlePauseModal = document.getElementById('battle-pause-modal') as HTMLElement;
 const pauseModalMetaEl = document.getElementById('pause-modal-meta') as HTMLElement;
@@ -102,6 +112,69 @@ function formatTime(sec: number): string {
   const mm = String(Math.floor(s / 60)).padStart(2, '0');
   const ss = String(s % 60).padStart(2, '0');
   return `${mm}:${ss}`;
+}
+
+function renderBattleAffixBar(affixIds: readonly EliteAffixId[]): void {
+  affixBarEl.innerHTML = '';
+  if (affixIds.length === 0) {
+    affixBarEl.classList.add('hidden');
+    return;
+  }
+  affixBarEl.classList.remove('hidden');
+  for (const afId of affixIds) {
+    const def = getEliteAffixDef(afId);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'battle-affix-pill';
+    btn.style.borderColor = def.color;
+    btn.title = `精英词条【${def.name}】：${def.desc}`;
+    btn.textContent = `${def.icon} ${def.name}`;
+    btn.addEventListener('click', () => {
+      showToast(`精英词条【${def.name}】：${def.desc}`);
+    });
+    affixBarEl.appendChild(btn);
+  }
+}
+
+function syncBossHudBanner(): void {
+  if (engine.bossId !== 'obsidian_tyrant') {
+    bossHudBannerEl.classList.add('hidden');
+    return;
+  }
+  const bossCore = engine.getBossCoreNode();
+  if (!bossCore) {
+    bossHudBannerEl.classList.add('hidden');
+    return;
+  }
+  bossHudBannerEl.classList.remove('hidden');
+
+  if (bossCore.team === 'player') {
+    bossHudBannerEl.className = 'boss-hud-banner is-broken';
+    bossHudBannerEl.innerHTML = `
+      <span class="boss-hud-title">👑 熔岩魔堡已攻破</span>
+      <span class="boss-hud-sep">·</span>
+      <span>黑曜暴君陨石已终止，清剿残敌即可通关！</span>
+    `;
+    return;
+  }
+
+  const layers = bossCore.bossShieldLayers ?? 0;
+  const maxLayers = bossCore.bossMaxShieldLayers ?? 3;
+  const drPct = Math.round(Math.min(0.75, layers * 0.25) * 100);
+  const shieldIcons = layers > 0 ? '🛡'.repeat(layers) : '已粉碎';
+  const activeMeteor = engine.pendingSpells.find((p) => p.spellId === 'boss_meteor');
+  const meteorText = activeMeteor
+    ? `☄ 陨石坠落 ${activeMeteor.delay.toFixed(1)}s!`
+    : `☄ 下次陨石 ${Math.max(1, Math.ceil(engine.bossMeteorTimer))}s`;
+
+  bossHudBannerEl.className = `boss-hud-banner${layers === 0 ? ' is-vulnerable' : ''}${activeMeteor ? ' is-warning' : ''}`;
+  bossHudBannerEl.innerHTML = `
+    <span class="boss-hud-title">👑 黑曜暴君 · 熔岩魔堡</span>
+    <span class="boss-hud-sep">|</span>
+    <span>黑曜护盾 <strong>${shieldIcons}</strong>${layers > 0 ? ` (${layers}/${maxLayers} · 减伤${drPct}%)` : ' (脆弱)'}</span>
+    <span class="boss-hud-sep">|</span>
+    <span class="boss-hud-meteor">${meteorText}</span>
+  `;
 }
 
 function renderBattleRelicsBar(relicIds: readonly RelicId[]): void {
@@ -152,21 +225,33 @@ function renderInspector(node: NodeState | null): void {
       ? `射程 ${Math.round(engine.getTowerRange(node))} · 射速 ${cfg.towerFireRate![node.level - 1]}/秒 · 单箭 ${cfg.towerDamage![node.level - 1]} 伤`
       : '';
 
+  const bossCoreNote =
+    node.isBossCore && node.team !== 'player'
+      ? `Lv.4 熔岩魔堡 · 剩余黑曜护盾 ${node.bossShieldLayers ?? 0}/${node.bossMaxShieldLayers ?? 3} 层（减伤 ${Math.round((node.bossShieldLayers ?? 0) * 25)}%），占领南北双符文祭坛可削盾或强攻破盾`
+      : '';
+  const bossSealNote = node.isBossSealAltar
+    ? node.bossSealClaimed
+      ? '⚡ 符文削盾祭坛（已触发削盾；同时占领南北双坛可彻底粉碎剩余黑曜护盾）'
+      : '⚡ 符文削盾祭坛：首次占领立刻击碎 1 层黑曜护盾，双坛同占彻底粉碎全部护盾！'
+    : '';
+
   nodeInspector.innerHTML = `
     <div class="insp-title">
-      <span>${cfg.label}${node.type !== 'altar' ? ` Lv.${node.level}` : ''}</span>
+      <span>${node.isBossCore ? '👑 熔岩魔堡 Lv.4' : `${cfg.label}${node.type !== 'altar' ? ` Lv.${node.level}` : ''}`}</span>
       <span style="color:${tc.primary};font-size:12px;">● ${tc.name}</span>
     </div>
-    <div>${cfg.shortDesc}</div>
+    <div>${node.isBossCore ? '黑曜暴君核心魔堡：产兵极快且附带 3 层黑曜护盾，每 22 秒向驻军最多据点点名延迟陨石。' : cfg.shortDesc}</div>
     <div class="insp-grid">
       <div class="insp-item">驻军：<strong>${engine.getNodeDisplayTroops(node)} / ${cap}</strong></div>
-      <div class="insp-item">产兵：<strong>${cfg.prodRates[node.level - 1] > 0 ? `${prod.toFixed(1)}/秒` : '不产兵'}</strong></div>
+      <div class="insp-item">产兵：<strong>${node.isBossCore && node.team !== 'player' ? `${(1.85 * engine.getTeamProdMult(node.team)).toFixed(1)}/秒` : cfg.prodRates[node.level - 1] > 0 ? `${prod.toFixed(1)}/秒` : '不产兵'}</strong></div>
       <div class="insp-item">防御倍率：<strong>${def.toFixed(2)}x</strong></div>
       <div class="insp-item">升级消耗：<strong>${upCost > 0 ? `${upCost} 兵` : '已满级'}</strong></div>
     </div>
     <div class="insp-note">⚔ 兵种【${u.label}】：血量 ${actualHp} · 攻击 ${actualAtk} · 攻速 ${u.attackSpeed}/秒</div>
+    ${bossCoreNote ? `<div class="insp-note">👑 <strong>${bossCoreNote}</strong></div>` : ''}
+    ${bossSealNote ? `<div class="insp-note">⚡ <strong>${bossSealNote}</strong></div>` : ''}
     ${towerNote ? `<div class="insp-note">🏹 箭塔火力：<strong>${towerNote}</strong></div>` : ''}
-    ${node.type === 'fortress' ? `<div class="insp-note">🏰 城墙反击：<strong>守军反击伤害 +30%</strong></div>` : ''}
+    ${node.type === 'fortress' && !node.isBossCore ? `<div class="insp-note">🏰 城墙反击：<strong>守军反击伤害 +30%</strong></div>` : ''}
     ${buffText ? `<div class="insp-note">⛩ 祭坛光环：<strong>${buffText}</strong></div>` : ''}
     ${node.type === 'spire' ? `<div class="insp-note">✦ 魔导增幅：<strong>CD急速 +${Math.round(cfg.spireHaste![node.level - 1] * (node.team === 'player' ? engine.relics.spireHasteMult : 1) * 100)}% · 法强 +${Math.round(cfg.spirePower![node.level - 1] * 100)}%</strong></div>` : ''}
   `;
@@ -318,6 +403,8 @@ function showTitleView(): void {
   battlePauseModal.classList.add('hidden');
   resultModal.classList.add('hidden');
   battleRelicsBarEl.classList.add('hidden');
+  bossHudBannerEl.classList.add('hidden');
+  affixBarEl.classList.add('hidden');
   activeRun = loadActiveRun();
   runUI.renderTitle(activeRun, selectedDifficulty);
   runUI.show();
@@ -333,6 +420,8 @@ function showRunView(feedbackMsg?: string): void {
   battlePauseModal.classList.add('hidden');
   resultModal.classList.add('hidden');
   battleRelicsBarEl.classList.add('hidden');
+  bossHudBannerEl.classList.add('hidden');
+  affixBarEl.classList.add('hidden');
   runUI.renderRunPhase(activeRun, feedbackMsg);
   runUI.show();
 }
@@ -396,12 +485,20 @@ function startBattleForCurrentNode(): void {
     enemyBoostPillEl.classList.add('hidden');
   }
 
+  renderBattleAffixBar(battleCfg.eliteAffixes ?? []);
   renderBattleRelicsBar(battleCfg.relicIds);
+  syncBossHudBanner();
   syncPauseUI();
   syncSpeedUI();
   syncSpellsDock();
+  const affixIntro =
+    battleCfg.eliteAffixes && battleCfg.eliteAffixes.length > 0
+      ? ` · 词条：${battleCfg.eliteAffixes.map((id) => getEliteAffixDef(id).name).join(' / ')}`
+      : '';
   showToast(
-    `第 ${activeRun.act}/${EXPEDITION_MAX_ACTS} 幕 ${node.depth}F · ${node.title}${battleCfg.enemyBoost.label ? `（☠ ${battleCfg.enemyBoost.label}）` : ''}`
+    battleCfg.bossId === 'obsidian_tyrant'
+      ? '👑 终局决战【黑曜暴君 · 熔岩魔堡】：夺取南北双符文祭坛削盾，留意 22 秒暴君陨石！'
+      : `第 ${activeRun.act}/${EXPEDITION_MAX_ACTS} 幕 ${node.depth}F · ${node.title}${affixIntro}${battleCfg.enemyBoost.label ? `（☠ ${battleCfg.enemyBoost.label}）` : ''}`
   );
 }
 
@@ -481,7 +578,7 @@ const runUI = new RunUIController(runShell, {
   },
   onEnterNode: (nodeId) => {
     if (!activeRun) return;
-    activeRun = enterNode(activeRun, nodeId);
+    activeRun = enterNode(activeRun, nodeId, runUI.devUnlockAllNodes);
     if (activeRun.phase === 'battle') {
       startBattleForCurrentNode();
     } else {
@@ -711,6 +808,12 @@ function tick(now: number): void {
       }
 
       syncSpellsDock();
+      syncBossHudBanner();
+
+      const announcement = engine.consumeAnnouncement();
+      if (announcement) {
+        showToast(announcement);
+      }
 
       if (input.inspectedNodeId) {
         renderInspector(engine.nodeMap.get(input.inspectedNodeId) ?? null);
@@ -741,6 +844,165 @@ function tick(now: number): void {
 
   requestAnimationFrame(tick);
 }
+
+// Developer QA / Jump-Stage Panel
+function ensureDevRun(): RunState {
+  if (!activeRun) {
+    activeRun = startNewRun(selectedDifficulty);
+  }
+  if (activeRun.phase === 'starter_spell' || activeRun.equippedSpells.length < 2) {
+    const starter = activeRun.starterSpellChoices[0] ?? 'meteor';
+    activeRun = pickStarterSpell(activeRun, starter);
+  }
+  return activeRun;
+}
+
+const devUI = new DevToolsUI(devToolsRoot, {
+  getUnlockAllNodes: () => runUI.devUnlockAllNodes,
+  onToggleUnlockAllNodes: (enabled) => {
+    runUI.devUnlockAllNodes = enabled;
+    if (activeView === 'run' && activeRun) {
+      showRunView();
+    }
+  },
+  onSwitchAct: (act) => {
+    const run = ensureDevRun();
+    activeRun = devSwitchAct(run, act);
+    showRunView();
+  },
+  onJumpNodeType: (act, type) => {
+    const run = ensureDevRun();
+    const targetAct = act === 'current' ? run.act : act;
+    activeRun = devJumpToNodeType(run, targetAct, type);
+    if (activeRun.phase === 'battle') {
+      startBattleForCurrentNode();
+    } else {
+      showRunView();
+    }
+  },
+  onStartCustomBattle: (mapId, affixes) => {
+    const run = ensureDevRun();
+    activeRun = devStartCustomBattle(run, mapId, affixes);
+    startBattleForCurrentNode();
+  },
+  onForceBattleResult: (outcome) => {
+    if (activeView !== 'battle') {
+      devUI.setStatus('当前不在战斗中，请先进入一场战斗');
+      return;
+    }
+    engine.devForceResult(outcome);
+  },
+  onResetCooldowns: () => {
+    if (activeView !== 'battle') {
+      devUI.setStatus('当前不在战斗中');
+      return;
+    }
+    engine.devResetSpellCooldowns();
+    syncSpellsDock();
+  },
+  onGrantBattleTroops: (amount) => {
+    if (activeView !== 'battle') {
+      devUI.setStatus('当前不在战斗中');
+      return;
+    }
+    engine.devGrantPlayerTroops(amount);
+  },
+  onTriggerBossMeteor: () => {
+    if (activeView !== 'battle' || !engine.devTriggerBossMeteorNow()) {
+      devUI.setStatus('仅在黑曜暴君 Boss 战中有效');
+      return;
+    }
+    devUI.setStatus('已立即触发黑曜暴君陨石点名');
+  },
+  onShatterBossShield: () => {
+    if (activeView !== 'battle' || !engine.devShatterBossShieldNow()) {
+      devUI.setStatus('当前无剩余黑曜护盾可削');
+      return;
+    }
+    syncBossHudBanner();
+    devUI.setStatus('已击碎 1 层黑曜护盾');
+  },
+  onTriggerShadowRain: () => {
+    if (activeView !== 'battle') {
+      devUI.setStatus('当前不在战斗中');
+      return;
+    }
+    engine.devTriggerShadowRainNow();
+    devUI.setStatus('已强制触发暗影箭雨预警（需场上有己方行军兵）');
+  },
+  onAddGold: (amount) => {
+    const run = ensureDevRun();
+    activeRun = devModifyRun(run, (d) => {
+      d.gold += amount;
+    });
+    syncRunHudPill(activeRun);
+    if (activeView === 'run') showRunView();
+  },
+  onHealFullHearts: () => {
+    const run = ensureDevRun();
+    activeRun = devModifyRun(run, (d) => {
+      d.hearts = d.maxHearts;
+    });
+    syncRunHudPill(activeRun);
+    if (activeView === 'run') showRunView();
+  },
+  onMaxAllSpells: () => {
+    const run = ensureDevRun();
+    activeRun = devModifyRun(run, (d) => {
+      for (const spId of d.equippedSpells) {
+        d.spellLevels[spId] = 3;
+      }
+    });
+    if (activeView === 'battle') {
+      startBattleForCurrentNode();
+    } else if (activeView === 'run') {
+      showRunView();
+    }
+  },
+  onReturnToMap: () => {
+    const run = ensureDevRun();
+    activeRun = devModifyRun(run, (d) => {
+      d.phase = 'map';
+      d.pendingRewards = [];
+      d.pendingShop = null;
+      d.pendingEvent = null;
+    });
+    showRunView();
+  },
+  onSwapSlot2Spell: (spellId) => {
+    const run = ensureDevRun();
+    activeRun = devModifyRun(run, (d) => {
+      const prevLv = d.equippedSpells[1] ? (d.spellLevels[d.equippedSpells[1]] ?? 1) : 1;
+      d.equippedSpells = [SIGNATURE_SPELL_ID, spellId];
+      d.spellLevels[spellId] = prevLv;
+    });
+    if (activeView === 'battle') {
+      startBattleForCurrentNode();
+    } else if (activeView === 'run') {
+      showRunView();
+    }
+  },
+  onAddRelic: (relicId) => {
+    const run = ensureDevRun();
+    activeRun = devGrantRelic(run, relicId);
+    if (activeView === 'battle') {
+      startBattleForCurrentNode();
+    } else if (activeView === 'run') {
+      showRunView();
+    }
+  },
+  onClearRelics: () => {
+    const run = ensureDevRun();
+    activeRun = devModifyRun(run, (d) => {
+      d.relics = [];
+    });
+    if (activeView === 'battle') {
+      startBattleForCurrentNode();
+    } else if (activeView === 'run') {
+      showRunView();
+    }
+  },
+});
 
 // Bootstrap
 showTitleView();
