@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>微境征途 · Mini Realm Wars (Demo)</title>
+    <title>微境征途 · 肉鸽远征</title>
   </head>
   <body>
     <div id="app">
@@ -17,8 +17,15 @@
             <span class="crown-icon">♛</span>
             <div>
               <div class="brand-title">微境征途</div>
-              <div class="brand-sub" id="map-label">翡翠河谷 · 1v1</div>
+              <div class="brand-sub" id="map-label">第 1/12 层 · 翡翠河谷</div>
             </div>
+          </div>
+          <div class="stat-pill run-hud-pill" id="run-hud-pill" title="当前远征状态">
+            <span id="hud-depth">第 1/12 层</span>
+            <span class="sep">·</span>
+            <span id="hud-hearts">♥ 3/3</span>
+            <span class="sep">·</span>
+            <span id="hud-gold">💰 0</span>
           </div>
           <div class="stat-pill" title="总兵力对比">
             <span class="dot blue"></span><strong id="stat-player">0</strong>
@@ -41,7 +48,7 @@
           <button class="hud-btn" id="btn-speed" title="切换 1x / 2x 速度">1x</button>
           <button class="hud-btn" id="btn-pause" title="暂停查看（空格）">⏸</button>
           <button class="hud-btn" id="btn-mute" title="开关音效">🔊</button>
-          <button class="hud-btn accent" id="btn-menu" title="切换地图 / 难度 / 重开">⚙ 选关</button>
+          <button class="hud-btn accent" id="btn-menu" title="战斗菜单 / 撤退 / 返回主界">🏳 撤退 / 菜单</button>
         </div>
       </header>
 
@@ -76,57 +83,41 @@
         </div>
       </footer>
 
-      <!-- 开局/选关/难度配置弹窗 -->
-      <div id="menu-modal" class="modal-backdrop">
-        <div class="modal-card">
-          <div class="modal-header">
-            <div class="modal-title-row">
-              <span class="title-crest">♛</span>
-              <div>
-                <h1>微境征途 · Demo</h1>
-                <p>《虫界保卫战2》卡通风 · 预设道路半路拦截 · 纯 AI 操作难度</p>
-              </div>
-            </div>
-            <button class="close-btn hidden" id="btn-close-menu">✕</button>
-          </div>
+      <!-- 远征视图主容器（主界 / 12层羊皮纸路线图 / 战后三选一 / 营地 / 商店 / 奇遇 / 结算） -->
+      <div id="run-shell" class="run-shell"></div>
 
-          <div class="modal-section">
-            <div class="section-label">选择战场地图</div>
-            <div class="option-grid three-col" id="map-selector"></div>
-          </div>
-
-          <div class="modal-section">
-            <div class="section-label">
-              选择 AI 操作难度
-              <span class="fair-tag">零数值作弊 · 仅改 AI 操作与意识</span>
-            </div>
-            <div class="option-grid four-col" id="diff-selector"></div>
-            <div class="diff-desc" id="diff-desc"></div>
-          </div>
-
-          <div class="faction-bar">
-            <div class="faction-badge">🛡 人类圣殿（Demo 首发派系）</div>
-            <div class="faction-passive">
-              被动：据点升级消耗 <strong>-20%</strong> · 己方据点防御 <strong>+15%</strong> · 招牌技：<strong>圣光壁垒</strong>
+      <!-- 战斗暂停 / 撤退菜单 -->
+      <div id="battle-pause-modal" class="modal-backdrop hidden">
+        <div class="modal-card pause-modal-card">
+          <div class="pause-modal-head">
+            <span class="title-crest">🏳</span>
+            <div>
+              <h2>战斗暂停</h2>
+              <p id="pause-modal-meta">第 1/12 层 · 剩余 ♥ 3/3</p>
             </div>
           </div>
-
-          <div class="modal-actions">
-            <button class="primary-btn" id="btn-start-battle">⚔ 开始战斗</button>
+          <div class="pause-modal-note">
+            主动投降将扣除 1 颗远征之心并保留构筑重打本关；若红心归零则直接结算本次远征。返回主界不扣心并保留当前节点存档。
+          </div>
+          <div class="pause-modal-actions">
+            <button class="primary-btn" id="btn-pause-resume">▶ 继续战斗</button>
+            <button class="danger-btn" id="btn-pause-surrender">🏳 投降并重打本关（扣 1 心）</button>
+            <button class="secondary-btn" id="btn-pause-title">🏠 返回主界（不扣心保留存档）</button>
           </div>
         </div>
       </div>
 
-      <!-- 战后结算弹窗 -->
+      <!-- 战败重打弹窗（仅在引擎战败且剩余红心 > 0 时显示） -->
       <div id="result-modal" class="modal-backdrop hidden">
         <div class="modal-card result-card">
-          <div class="result-icon" id="result-icon">🏆</div>
-          <h2 id="result-title">大获全胜！</h2>
+          <div class="result-icon" id="result-icon">🛡</div>
+          <h2 id="result-title">防线失守</h2>
           <p id="result-subtitle"></p>
+          <div class="result-hearts-badge" id="result-hearts-badge"></div>
           <div class="result-stats" id="result-stats"></div>
           <div class="modal-actions">
-            <button class="secondary-btn" id="btn-result-menu">切换地图/难度</button>
-            <button class="primary-btn" id="btn-result-retry">↻ 再来一局</button>
+            <button class="secondary-btn" id="btn-result-menu">🏠 返回主界（保留存档）</button>
+            <button class="primary-btn" id="btn-result-retry">↻ 重新布阵再战</button>
           </div>
         </div>
       </div>

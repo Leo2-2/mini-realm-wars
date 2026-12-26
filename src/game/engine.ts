@@ -12,6 +12,8 @@ import {
   UNIT_STATS_BY_TEAM,
 } from './constants';
 import { buildEdgeState, generateScenery, sampleQuadCurve } from './maps';
+import { SPELL_LEVEL_CONFIG } from './runData';
+import { BattleConfig } from './runTypes';
 import {
   BattleResult,
   BattleStats,
@@ -57,6 +59,7 @@ export class GameEngine {
   public pendingSpells: PendingSpellEffect[] = [];
   public particles: ParticleVfx[] = [];
   public spells: SpellSlotState[] = [];
+  public activeConfig: BattleConfig | null = null;
 
   public paused = false;
   public speedMult: 1 | 2 = 1;
@@ -79,9 +82,15 @@ export class GameEngine {
     this.reset(map);
   }
 
-  public reset(map: MapBlueprint): void {
-    this.map = map;
-    this.nodes = map.nodes.map((n) => {
+  public reset(map: MapBlueprint, config?: BattleConfig): void {
+    this.activeConfig = config ?? null;
+    const effectiveEnemies = map.enemies.map((e, i) => ({
+      ...e,
+      personality: config?.enemyPersonalities?.[i] ?? e.personality,
+    }));
+    this.map = { ...map, enemies: effectiveEnemies };
+
+    this.nodes = this.map.nodes.map((n) => {
       const unitHp = UNIT_STATS_BY_TEAM[n.team].maxHp;
       return {
         id: n.id,
@@ -102,7 +111,7 @@ export class GameEngine {
       };
     });
     this.nodeMap = new Map(this.nodes.map((n) => [n.id, n]));
-    this.edges = map.edges.map((e, idx) => buildEdgeState(idx, e, this.nodeMap));
+    this.edges = this.map.edges.map((e, idx) => buildEdgeState(idx, e, this.nodeMap));
     this.edgeMap = new Map(this.edges.map((e) => [e.id, e]));
 
     this.adj.clear();
@@ -114,17 +123,25 @@ export class GameEngine {
       this.adj.get(e.to)!.push({ to: e.from, edgeId: e.id, length: e.length });
     }
 
-    this.scenery = generateScenery(this.nodes, this.edges, map.id);
+    this.scenery = generateScenery(this.nodes, this.edges, this.map.id);
     this.soldiers = [];
     this.dispatchStreams = [];
     this.supplyLines = [];
     this.projectiles = [];
     this.pendingSpells = [];
     this.particles = [];
-    this.spells = INITIAL_SPELLS.map((s) => ({
-      ...s,
-      cooldownRemaining: 0,
-    }));
+    this.spells = INITIAL_SPELLS.map((s) => {
+      const lv = config?.spellLevels?.[s.id] ?? 1;
+      const spec = SPELL_LEVEL_CONFIG[s.id][lv];
+      return {
+        ...s,
+        level: lv,
+        baseCooldown: spec.baseCooldown,
+        radius: spec.radius,
+        shortDesc: spec.shortDesc,
+        cooldownRemaining: 0,
+      };
+    });
 
     this.paused = false;
     this.result = null;
@@ -137,6 +154,16 @@ export class GameEngine {
       upgradesDone: 0,
     };
     this.nextId = 1;
+
+    const bonus = config?.bonusStartTroops ?? 0;
+    if (bonus > 0) {
+      const startNode = this.nodes.find((n) => n.team === 'player');
+      if (startNode) {
+        startNode.garrisonHp += bonus * UNIT_STATS_BY_TEAM.player.maxHp;
+        this.syncNodeTroops(startNode);
+        this.spawnFloatText(startNode.x, startNode.y - 46, `✦ 援军集结 +${bonus}`, '#ffe36e');
+      }
+    }
   }
 
   private syncNodeTroops(node: NodeState): void {
@@ -577,26 +604,31 @@ export class GameEngine {
     if (slot.cooldownRemaining > 0) return { ok: false, msg: '法术冷却中' };
 
     const haste = this.getTeamSpellHaste('player');
-    const actualCd = slot.baseCooldown / (1 + haste);
+    const minCd = SPELL_LEVEL_CONFIG[spellId][1].baseCooldown * 0.4;
+    const actualCd = Math.max(minCd, slot.baseCooldown / (1 + haste));
 
     if (spellId === 'holy_shield') {
       const node = targetNodeId ? this.nodeMap.get(targetNodeId) : this.findNearestNode(worldPos, 70, 'player');
       if (!node || node.team !== 'player') {
         return { ok: false, msg: '请选择一个己方据点释放圣光壁垒' };
       }
-      node.shieldTimer = 6.0;
-      node.garrisonHp += 8 * UNIT_STATS_BY_TEAM.player.maxHp;
+      const spec = SPELL_LEVEL_CONFIG.holy_shield[slot.level];
+      const duration = spec.duration ?? 6.0;
+      const recruit = spec.recruitCount ?? 8;
+      node.shieldTimer = duration;
+      node.garrisonHp += recruit * UNIT_STATS_BY_TEAM.player.maxHp;
       this.syncNodeTroops(node);
       node.pulseTimer = 0.45;
       slot.cooldownRemaining = actualCd;
       this.stats.spellsCast++;
       sound.playSpell('holy_shield');
       this.spawnRing(node.x, node.y, '#ffe066', 64, 0.55);
-      this.spawnFloatText(node.x, node.y - 42, '🛡 圣盾 +8', '#ffeb7a');
+      this.spawnFloatText(node.x, node.y - 42, `🛡 圣盾 +${recruit}`, '#ffeb7a');
       return { ok: true };
     }
 
     if (spellId === 'meteor') {
+      const spec = SPELL_LEVEL_CONFIG.meteor[slot.level];
       slot.cooldownRemaining = actualCd;
       this.stats.spellsCast++;
       this.pendingSpells.push({
@@ -608,6 +640,8 @@ export class GameEngine {
         radius: slot.radius,
         delay: 0.6,
         maxDelay: 0.6,
+        soldierDamage: spec.soldierDamage ?? 45,
+        castleDamage: spec.castleDamageHp ?? 260,
       });
       this.particles.push({
         x: worldPos.x + 110,
@@ -624,6 +658,9 @@ export class GameEngine {
     }
 
     if (spellId === 'frost_nova') {
+      const spec = SPELL_LEVEL_CONFIG.frost_nova[slot.level];
+      const dur = spec.duration ?? 5.5;
+      const durLabel = dur.toFixed(1).replace(/\.0$/, '');
       slot.cooldownRemaining = actualCd;
       this.stats.spellsCast++;
       sound.playSpell('frost_nova');
@@ -632,16 +669,16 @@ export class GameEngine {
       let affected = 0;
       for (const n of this.nodes) {
         if (n.team !== 'player' && n.team !== 'neutral' && Math.hypot(n.x - worldPos.x, n.y - worldPos.y) <= slot.radius + 25) {
-          n.frozenTimer = 5.5;
+          n.frozenTimer = dur;
           affected++;
-          this.spawnFloatText(n.x, n.y - 40, '❄ 冰封 5.5s', '#aef0ff');
+          this.spawnFloatText(n.x, n.y - 40, `❄ 冰封 ${durLabel}s`, '#aef0ff');
         }
       }
       for (const s of this.soldiers) {
         if (s.team !== 'player' && s.hp > 0) {
           const p = this.getSoldierPosition(s);
           if (Math.hypot(p.x - worldPos.x, p.y - worldPos.y) <= slot.radius + 16) {
-            s.slowTimer = 5.5;
+            s.slowTimer = dur;
             affected++;
           }
         }
@@ -797,10 +834,14 @@ export class GameEngine {
       p.delay -= dt;
       if (p.delay <= 0) {
         this.pendingSpells.splice(i, 1);
-        if (p.spellId === 'meteor') {
-          this.detonateMeteor(p);
-        }
+        this.applyPendingSpell(p);
       }
+    }
+  }
+
+  private applyPendingSpell(p: PendingSpellEffect): void {
+    if (p.spellId === 'meteor') {
+      this.detonateMeteor(p);
     }
   }
 
@@ -823,13 +864,14 @@ export class GameEngine {
       });
     }
 
-    // Blast all enemy individual soldiers in radius for 45 dmg (kills full-HP enemy troops in zone)
+    // Blast all enemy individual soldiers in radius (kills full-HP enemy troops in zone)
+    const soldierDmg = p.soldierDamage ?? 45;
     let kills = 0;
     for (const s of this.soldiers) {
       if (s.team === p.team || s.hp <= 0) continue;
       const pos = this.getSoldierPosition(s);
       if (Math.hypot(pos.x - p.x, pos.y - p.y) <= p.radius + 14) {
-        s.hp -= 45;
+        s.hp -= soldierDmg;
         s.hitFlash = 0.2;
         if (s.hp <= 0) kills++;
       }
@@ -838,13 +880,14 @@ export class GameEngine {
       this.spawnFloatText(p.x, p.y - 18, `☄ 击杀 ${kills}`, '#ffae52');
     }
 
-    // Damage enemy/neutral castle garrison HP (~9 soldiers worth of HP, leaving at least 1 soldier)
+    // Damage enemy/neutral castle garrison HP (leaving at least 1 soldier)
+    const castleDmg = p.castleDamage ?? 260;
     for (const n of this.nodes) {
       if (n.team === p.team || n.shieldTimer > 0) continue;
       if (Math.hypot(n.x - p.x, n.y - p.y) <= p.radius + NODE_CONFIG[n.type].radius * 0.6) {
         const unitHp = UNIT_STATS_BY_TEAM[n.team].maxHp;
         const maxRemovable = Math.max(0, n.garrisonHp - unitHp);
-        const dmgHp = Math.min(maxRemovable, 260);
+        const dmgHp = Math.min(maxRemovable, castleDmg);
         if (dmgHp > 0) {
           const prevDisp = this.getNodeDisplayTroops(n);
           n.garrisonHp -= dmgHp;

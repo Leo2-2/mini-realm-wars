@@ -135,6 +135,8 @@ export interface PendingSpellEffect {
   delay: number;
   maxDelay: number;
   targetNodeId?: string;
+  soldierDamage?: number;
+  castleDamage?: number;
 }
 
 export interface SpellSlotState {
@@ -147,6 +149,7 @@ export interface SpellSlotState {
   color: string;
   targetMode: 'friendly_node' | 'any_point' | 'enemy_or_point';
   radius: number;
+  level: 1 | 2 | 3;
 }
 
 export interface ParticleVfx {

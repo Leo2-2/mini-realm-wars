@@ -3,15 +3,38 @@ import { AiCommander } from './game/ai';
 import { sound } from './game/audio';
 import { DIFFICULTIES, FIXED_DT, NODE_CONFIG, TEAM_COLORS, UNIT_STATS_BY_TEAM } from './game/constants';
 import { GameEngine } from './game/engine';
+import {
+  buildBattleConfig,
+  buyShopItem,
+  claimReward,
+  clearActiveRun,
+  completeBattleVictory,
+  enterNode,
+  finishEvent,
+  handleBattleDefeat,
+  leaveShop,
+  loadActiveRun,
+  rerollShop,
+  resolveCamp,
+  resolveEvent,
+  startNewRun,
+} from './game/expedition';
 import { InputController } from './game/input';
 import { MAPS } from './game/maps';
 import { GameRenderer } from './game/renderer';
+import { EXPEDITION_MAX_DEPTH } from './game/runData';
+import { RunState } from './game/runTypes';
+import { RunUIController } from './game/runUI';
 import { sprites } from './game/sprites';
 import { DifficultyId, NodeState } from './game/types';
 
 // DOM refs
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const mapLabelEl = document.getElementById('map-label') as HTMLElement;
+const hudDepthEl = document.getElementById('hud-depth') as HTMLElement;
+const hudHeartsEl = document.getElementById('hud-hearts') as HTMLElement;
+const hudGoldEl = document.getElementById('hud-gold') as HTMLElement;
+
 const statPlayerEl = document.getElementById('stat-player') as HTMLElement;
 const statEnemyEl = document.getElementById('stat-enemy') as HTMLElement;
 const statEnemy2Wrap = document.getElementById('stat-enemy2-wrap') as HTMLElement;
@@ -30,36 +53,47 @@ const nodeInspector = document.getElementById('node-inspector') as HTMLElement;
 const toastEl = document.getElementById('toast') as HTMLElement;
 const spellsDock = document.getElementById('spells-dock') as HTMLElement;
 
-const menuModal = document.getElementById('menu-modal') as HTMLElement;
-const btnCloseMenu = document.getElementById('btn-close-menu') as HTMLButtonElement;
-const mapSelectorEl = document.getElementById('map-selector') as HTMLElement;
-const diffSelectorEl = document.getElementById('diff-selector') as HTMLElement;
-const diffDescEl = document.getElementById('diff-desc') as HTMLElement;
-const btnStartBattle = document.getElementById('btn-start-battle') as HTMLButtonElement;
+const runShell = document.getElementById('run-shell') as HTMLElement;
+
+const battlePauseModal = document.getElementById('battle-pause-modal') as HTMLElement;
+const pauseModalMetaEl = document.getElementById('pause-modal-meta') as HTMLElement;
+const btnPauseResume = document.getElementById('btn-pause-resume') as HTMLButtonElement;
+const btnPauseSurrender = document.getElementById('btn-pause-surrender') as HTMLButtonElement;
+const btnPauseTitle = document.getElementById('btn-pause-title') as HTMLButtonElement;
 
 const resultModal = document.getElementById('result-modal') as HTMLElement;
 const resultIconEl = document.getElementById('result-icon') as HTMLElement;
 const resultTitleEl = document.getElementById('result-title') as HTMLElement;
 const resultSubtitleEl = document.getElementById('result-subtitle') as HTMLElement;
+const resultHeartsBadgeEl = document.getElementById('result-hearts-badge') as HTMLElement;
 const resultStatsEl = document.getElementById('result-stats') as HTMLElement;
 const btnResultMenu = document.getElementById('btn-result-menu') as HTMLButtonElement;
 const btnResultRetry = document.getElementById('btn-result-retry') as HTMLButtonElement;
 
 // App State
-let selectedMapId = MAPS[0].id;
-let selectedDifficulty: DifficultyId = 'standard';
-let battleStartedOnce = false;
+type ActiveView = 'title' | 'run' | 'battle';
+
+let activeRun: RunState | null = loadActiveRun();
+let selectedDifficulty: DifficultyId = activeRun?.difficulty ?? 'standard';
+let activeView: ActiveView = 'title';
 let resultShown = false;
 let toastTimer = 0;
 
-let engine = new GameEngine(MAPS[0]);
+const engine = new GameEngine(MAPS[0]);
 let aiCommanders: AiCommander[] = [];
 const renderer = new GameRenderer(canvas);
 
 function showToast(msg: string): void {
   toastEl.textContent = msg;
   toastEl.classList.remove('hidden');
-  toastTimer = 2.0;
+  toastTimer = 2.4;
+}
+
+function formatTime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
 }
 
 function renderInspector(node: NodeState | null): void {
@@ -120,7 +154,7 @@ function syncSpellsDock(): void {
     btn.innerHTML = `
       <div class="spell-icon" style="background:${sp.color}33">${sp.icon}</div>
       <div class="spell-meta">
-        <div class="spell-name">${sp.name} <span class="spell-key">${idx + 1}</span></div>
+        <div class="spell-name">${sp.name} <span class="spell-lv-badge">Lv.${sp.level}</span> <span class="spell-key">${idx + 1}</span></div>
         <div class="spell-sub">${sp.shortDesc}</div>
       </div>
       ${onCd ? `<div class="spell-cd-mask" style="transform:scaleY(${cdRatio})"></div><div class="spell-cd-text">${Math.ceil(sp.cooldownRemaining)}s</div>` : ''}
@@ -128,6 +162,7 @@ function syncSpellsDock(): void {
 
     btn.addEventListener('click', () => {
       sound.unlock();
+      if (activeView !== 'battle') return;
       if (engine.paused) {
         showToast('暂停状态下禁止施法');
         return;
@@ -142,77 +177,13 @@ function syncSpellsDock(): void {
         input.setArmedSpell(sp.id);
         showToast(
           sp.targetMode === 'friendly_node'
-            ? `已选中【${sp.name}】：点击任意己方据点释放`
-            : `已选中【${sp.name}】：点击战场目标区域释放`
+            ? `已选中【${sp.name} Lv.${sp.level}】：点击任意己方据点释放`
+            : `已选中【${sp.name} Lv.${sp.level}】：点击战场目标区域释放`
         );
       }
     });
     spellsDock.appendChild(btn);
   });
-}
-
-function buildMenuOptions(): void {
-  mapSelectorEl.innerHTML = '';
-  for (const m of MAPS) {
-    const card = document.createElement('button');
-    card.className = `choice-card${m.id === selectedMapId ? ' active' : ''}`;
-    card.innerHTML = `
-      <div class="choice-title">
-        <span>${m.name}</span>
-        <span class="choice-tag">${m.modeTag}</span>
-      </div>
-      <div class="choice-sub">${m.description}</div>
-    `;
-    card.addEventListener('click', () => {
-      selectedMapId = m.id;
-      buildMenuOptions();
-    });
-    mapSelectorEl.appendChild(card);
-  }
-
-  diffSelectorEl.innerHTML = '';
-  const diffList: DifficultyId[] = ['casual', 'standard', 'hard', 'master'];
-  for (const id of diffList) {
-    const d = DIFFICULTIES[id];
-    const card = document.createElement('button');
-    card.className = `choice-card${id === selectedDifficulty ? ' active' : ''}`;
-    card.innerHTML = `
-      <div class="choice-title">
-        <span>${d.name}</span>
-        <span class="choice-tag">${d.badge}</span>
-      </div>
-      <div class="choice-sub">${d.summary}</div>
-    `;
-    card.addEventListener('click', () => {
-      selectedDifficulty = id;
-      buildMenuOptions();
-    });
-    diffSelectorEl.appendChild(card);
-  }
-
-  diffDescEl.textContent = `【${DIFFICULTIES[selectedDifficulty].name}】${DIFFICULTIES[selectedDifficulty].detail}`;
-}
-
-function startBattle(): void {
-  sound.unlock();
-  const bp = MAPS.find((m) => m.id === selectedMapId) ?? MAPS[0];
-  engine.reset(bp);
-  input.setEngine(engine);
-  aiCommanders = bp.enemies.map((e) => new AiCommander(e.team, e.personality, selectedDifficulty));
-
-  battleStartedOnce = true;
-  resultShown = false;
-  menuModal.classList.add('hidden');
-  resultModal.classList.add('hidden');
-  btnCloseMenu.classList.remove('hidden');
-
-  const diffName = DIFFICULTIES[selectedDifficulty].name;
-  mapLabelEl.textContent = `${bp.name} · ${bp.modeTag} · ${diffName}AI`;
-  statEnemy2Wrap.classList.toggle('hidden', bp.enemies.length < 2);
-  syncPauseUI();
-  syncSpeedUI();
-  syncSpellsDock();
-  showToast(`开战！当前为【${diffName}】纯操作 AI（零数值加成）`);
 }
 
 function syncPauseUI(): void {
@@ -226,28 +197,100 @@ function syncSpeedUI(): void {
   btnSpeed.classList.toggle('active', engine.speedMult === 2);
 }
 
-function togglePause(): void {
-  if (!battleStartedOnce || engine.result || !menuModal.classList.contains('hidden')) return;
-  engine.paused = !engine.paused;
-  if (engine.paused) input.setArmedSpell(null);
+function syncRunHudPill(run: RunState): void {
+  const currentNode = run.currentNodeId
+    ? run.nodes.find((n) => n.id === run.currentNodeId) ?? null
+    : null;
+  const displayDepth = currentNode?.depth ?? Math.min(EXPEDITION_MAX_DEPTH, run.depth + 1);
+  hudDepthEl.textContent = `第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层`;
+  hudHeartsEl.textContent = `♥ ${run.hearts}/${run.maxHearts}`;
+  hudGoldEl.textContent = `💰 ${run.gold}`;
+}
+
+function showTitleView(): void {
+  activeView = 'title';
+  engine.paused = true;
+  battlePauseModal.classList.add('hidden');
+  resultModal.classList.add('hidden');
+  activeRun = loadActiveRun();
+  runUI.renderTitle(activeRun, selectedDifficulty);
+  runUI.show();
+}
+
+function showRunView(feedbackMsg?: string): void {
+  if (!activeRun) {
+    showTitleView();
+    return;
+  }
+  activeView = 'run';
+  engine.paused = true;
+  battlePauseModal.classList.add('hidden');
+  resultModal.classList.add('hidden');
+  runUI.renderRunPhase(activeRun, feedbackMsg);
+  runUI.show();
+}
+
+function startBattleForCurrentNode(): void {
+  if (!activeRun || !activeRun.currentNodeId) {
+    showRunView();
+    return;
+  }
+  const node = activeRun.nodes.find((n) => n.id === activeRun!.currentNodeId);
+  if (!node) {
+    showRunView();
+    return;
+  }
+
+  sound.unlock();
+  const battleCfg = buildBattleConfig(activeRun, node);
+  const bp = MAPS.find((m) => m.id === battleCfg.mapId) ?? MAPS[0];
+
+  engine.reset(bp, battleCfg);
+  input.setEngine(engine);
+  input.setArmedSpell(null);
+  input.inspectedNodeId = null;
+  renderInspector(null);
+
+  aiCommanders = bp.enemies.map(
+    (e, idx) =>
+      new AiCommander(
+        e.team,
+        battleCfg.enemyPersonalities?.[idx] ?? e.personality,
+        battleCfg.difficulty
+      )
+  );
+
+  activeView = 'battle';
+  resultShown = false;
+  accumulator = 0;
+  battlePauseModal.classList.add('hidden');
+  resultModal.classList.add('hidden');
+  runUI.hide();
+
+  const diffName = DIFFICULTIES[activeRun.difficulty].name;
+  syncRunHudPill(activeRun);
+  mapLabelEl.textContent = `第 ${node.depth}/${EXPEDITION_MAX_DEPTH} 层 · ${node.title} · ${diffName}AI`;
+  statEnemy2Wrap.classList.toggle('hidden', bp.enemies.length < 2);
+
   syncPauseUI();
+  syncSpeedUI();
+  syncSpellsDock();
+  showToast(`第 ${node.depth}/${EXPEDITION_MAX_DEPTH} 层 · ${node.title}（${diffName}AI · 零数值作弊）`);
 }
 
-function formatTime(sec: number): string {
-  const s = Math.floor(sec);
-  const mm = String(Math.floor(s / 60)).padStart(2, '0');
-  const ss = String(s % 60).padStart(2, '0');
-  return `${mm}:${ss}`;
-}
-
-function showResultModal(): void {
+function showDefeatRetryModal(run: RunState): void {
   const res = engine.result;
   if (!res) return;
   resultShown = true;
-  const win = res.outcome === 'victory';
-  resultIconEl.textContent = win ? '🏆' : '🛡';
-  resultTitleEl.textContent = win ? '战役大捷！' : '防线失守';
-  resultSubtitleEl.textContent = `${res.reason}（${engine.map.name} · ${DIFFICULTIES[selectedDifficulty].name}AI）`;
+  const currentNode = run.currentNodeId
+    ? run.nodes.find((n) => n.id === run.currentNodeId) ?? null
+    : null;
+  const displayDepth = currentNode?.depth ?? Math.min(EXPEDITION_MAX_DEPTH, run.depth + 1);
+
+  resultIconEl.textContent = '🛡';
+  resultTitleEl.textContent = '防线失守';
+  resultSubtitleEl.textContent = `${res.reason}（第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层 · ${engine.map.name} · 已扣除 1 颗远征之心）`;
+  resultHeartsBadgeEl.textContent = `剩余远征之心：♥ ${run.hearts}/${run.maxHearts}`;
   resultStatsEl.innerHTML = `
     <div class="result-stat-box"><span>战斗用时</span><strong>${formatTime(res.stats.elapsed)}</strong></div>
     <div class="result-stat-box"><span>⚔ 半路拦截击杀</span><strong>${res.stats.roadClashKills}</strong></div>
@@ -257,45 +300,199 @@ function showResultModal(): void {
   resultModal.classList.remove('hidden');
 }
 
-// Button bindings
-btnStartBattle.addEventListener('click', startBattle);
-btnCloseMenu.addEventListener('click', () => {
-  menuModal.classList.add('hidden');
+function togglePause(): void {
+  if (
+    activeView !== 'battle' ||
+    engine.result ||
+    !battlePauseModal.classList.contains('hidden') ||
+    !resultModal.classList.contains('hidden')
+  ) {
+    return;
+  }
+  engine.paused = !engine.paused;
+  if (engine.paused) input.setArmedSpell(null);
+  syncPauseUI();
+}
+
+const runUI = new RunUIController(runShell, {
+  onSelectDifficulty: (diff) => {
+    selectedDifficulty = diff;
+    runUI.renderTitle(activeRun, selectedDifficulty);
+  },
+  onStartNewRun: (diff) => {
+    sound.unlock();
+    selectedDifficulty = diff;
+    activeRun = startNewRun(diff);
+    showRunView();
+  },
+  onContinueRun: () => {
+    sound.unlock();
+    activeRun = loadActiveRun() ?? activeRun;
+    if (!activeRun) {
+      showTitleView();
+      return;
+    }
+    selectedDifficulty = activeRun.difficulty;
+    if (activeRun.phase === 'battle') {
+      startBattleForCurrentNode();
+    } else {
+      showRunView();
+    }
+  },
+  onAbandonRun: () => {
+    clearActiveRun();
+    activeRun = null;
+    showTitleView();
+  },
+  onReturnTitle: () => {
+    showTitleView();
+  },
+  onEnterNode: (nodeId) => {
+    if (!activeRun) return;
+    activeRun = enterNode(activeRun, nodeId);
+    if (activeRun.phase === 'battle') {
+      startBattleForCurrentNode();
+    } else {
+      showRunView();
+    }
+  },
+  onClaimReward: (rewardId) => {
+    if (!activeRun) return;
+    activeRun = claimReward(activeRun, rewardId);
+    showRunView();
+  },
+  onResolveCamp: (action, spellId) => {
+    if (!activeRun) return;
+    activeRun = resolveCamp(activeRun, action, spellId);
+    showRunView();
+  },
+  onBuyShopItem: (itemId) => {
+    if (!activeRun) return;
+    const res = buyShopItem(activeRun, itemId);
+    activeRun = res.run;
+    showRunView(res.msg);
+  },
+  onRerollShop: () => {
+    if (!activeRun) return;
+    const res = rerollShop(activeRun);
+    activeRun = res.run;
+    showRunView(res.msg);
+  },
+  onLeaveShop: () => {
+    if (!activeRun) return;
+    activeRun = leaveShop(activeRun);
+    showRunView();
+  },
+  onSelectEventChoice: (choiceId) => {
+    if (!activeRun) return;
+    activeRun = resolveEvent(activeRun, choiceId);
+    showRunView();
+  },
+  onFinishEvent: () => {
+    if (!activeRun) return;
+    activeRun = finishEvent(activeRun);
+    showRunView();
+  },
+  onFinishSummary: () => {
+    activeRun = null;
+    showTitleView();
+  },
+});
+
+// Battle HUD & Modal Button Bindings
+btnMenu.addEventListener('click', () => {
+  if (activeView !== 'battle') return;
+  engine.paused = true;
+  input.setArmedSpell(null);
+  syncPauseUI();
+  if (activeRun) {
+    const currentNode = activeRun.currentNodeId
+      ? activeRun.nodes.find((n) => n.id === activeRun!.currentNodeId) ?? null
+      : null;
+    const displayDepth = currentNode?.depth ?? Math.min(EXPEDITION_MAX_DEPTH, activeRun.depth + 1);
+    pauseModalMetaEl.textContent = `第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层 · ${currentNode?.title ?? engine.map.name} · 剩余 ♥ ${activeRun.hearts}/${activeRun.maxHearts}`;
+  }
+  battlePauseModal.classList.remove('hidden');
+});
+
+btnPauseResume.addEventListener('click', () => {
+  battlePauseModal.classList.add('hidden');
   engine.paused = false;
   syncPauseUI();
 });
-btnMenu.addEventListener('click', () => {
+
+btnPauseSurrender.addEventListener('click', () => {
+  if (!activeRun || activeRun.phase !== 'battle') return;
+  battlePauseModal.classList.add('hidden');
+  resultModal.classList.add('hidden');
+  activeRun = handleBattleDefeat(activeRun, { ...engine.stats });
+  syncRunHudPill(activeRun);
+
+  if (activeRun.hearts > 0) {
+    startBattleForCurrentNode();
+    showToast(
+      `已投降撤退，扣除 1 颗远征之心（剩余 ♥ ${activeRun.hearts}/${activeRun.maxHearts}），重新布阵！`
+    );
+  } else {
+    showRunView();
+  }
+});
+
+btnPauseTitle.addEventListener('click', () => {
+  battlePauseModal.classList.add('hidden');
   engine.paused = true;
   syncPauseUI();
-  buildMenuOptions();
-  menuModal.classList.remove('hidden');
+  showTitleView();
 });
+
 btnSpeed.addEventListener('click', () => {
   engine.speedMult = engine.speedMult === 1 ? 2 : 1;
   syncSpeedUI();
 });
+
 btnPause.addEventListener('click', togglePause);
 btnResumeInline.addEventListener('click', togglePause);
+
 btnMute.addEventListener('click', () => {
   sound.muted = !sound.muted;
   btnMute.textContent = sound.muted ? '🔇' : '🔊';
 });
-btnResultRetry.addEventListener('click', startBattle);
-btnResultMenu.addEventListener('click', () => {
+
+btnResultRetry.addEventListener('click', () => {
   resultModal.classList.add('hidden');
-  buildMenuOptions();
-  menuModal.classList.remove('hidden');
+  startBattleForCurrentNode();
 });
 
-// Keyboard conveniences for PC (100% optional, mobile works identically without them)
+btnResultMenu.addEventListener('click', () => {
+  resultModal.classList.add('hidden');
+  showTitleView();
+});
+
+// Keyboard conveniences strictly gated on activeView === 'battle'
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space') {
-    e.preventDefault();
-    togglePause();
-  } else if (e.code === 'Escape') {
+  if (activeView !== 'battle') return;
+
+  const pauseModalOpen = !battlePauseModal.classList.contains('hidden');
+  const resultModalOpen = !resultModal.classList.contains('hidden');
+
+  if (e.code === 'Escape') {
+    if (pauseModalOpen) {
+      battlePauseModal.classList.add('hidden');
+      engine.paused = false;
+      syncPauseUI();
+      return;
+    }
     input.setArmedSpell(null);
     input.inspectedNodeId = null;
     renderInspector(null);
+    return;
+  }
+
+  if (pauseModalOpen || resultModalOpen) return;
+
+  if (e.code === 'Space') {
+    e.preventDefault();
+    togglePause();
   } else if (e.key === '1' || e.key === '2' || e.key === '3') {
     const idx = Number(e.key) - 1;
     const sp = engine.spells[idx];
@@ -319,11 +516,15 @@ function tick(now: number): void {
     if (toastTimer <= 0) toastEl.classList.add('hidden');
   }
 
-  // Input hover timers run in real time (not slowed by 2x or stopped weirdly)
-  input.update(realDt);
+  const inBattle = activeView === 'battle';
+  const pauseModalOpen = !battlePauseModal.classList.contains('hidden');
+  const resultModalOpen = !resultModal.classList.contains('hidden');
 
-  const menuOpen = !menuModal.classList.contains('hidden');
-  if (battleStartedOnce && !menuOpen && !engine.paused && !engine.result) {
+  if (inBattle) {
+    input.update(realDt);
+  }
+
+  if (inBattle && !pauseModalOpen && !resultModalOpen && !engine.paused && !engine.result) {
     accumulator += realDt * engine.speedMult;
     while (accumulator >= FIXED_DT) {
       engine.step(FIXED_DT);
@@ -334,33 +535,53 @@ function tick(now: number): void {
     }
   }
 
-  renderer.render(canvas, engine, input, realDt);
+  if (inBattle) {
+    renderer.render(canvas, engine, input, realDt);
 
-  hudTick += realDt;
-  if (hudTick >= 0.12) {
-    hudTick = 0;
-    statPlayerEl.textContent = String(engine.getTeamTotalTroops('player'));
-    statEnemyEl.textContent = String(engine.getTeamTotalTroops('enemy1'));
-    if (engine.map.enemies.length >= 2) {
-      statEnemy2El.textContent = String(engine.getTeamTotalTroops('enemy2'));
-    }
-    statTimerEl.textContent = formatTime(engine.stats.elapsed);
+    hudTick += realDt;
+    if (hudTick >= 0.12) {
+      hudTick = 0;
+      statPlayerEl.textContent = String(engine.getTeamTotalTroops('player'));
+      statEnemyEl.textContent = String(engine.getTeamTotalTroops('enemy1'));
+      if (engine.map.enemies.length >= 2) {
+        statEnemy2El.textContent = String(engine.getTeamTotalTroops('enemy2'));
+      }
+      statTimerEl.textContent = formatTime(engine.stats.elapsed);
 
-    const haste = engine.getTeamSpellHaste('player');
-    if (haste > 0) {
-      hastePillEl.classList.remove('hidden');
-      statHasteEl.textContent = `CD加速 +${Math.round(haste * 100)}%`;
-    } else {
-      hastePillEl.classList.add('hidden');
-    }
+      const haste = engine.getTeamSpellHaste('player');
+      if (haste > 0) {
+        hastePillEl.classList.remove('hidden');
+        statHasteEl.textContent = `CD加速 +${Math.round(haste * 100)}%`;
+      } else {
+        hastePillEl.classList.add('hidden');
+      }
 
-    syncSpellsDock();
+      syncSpellsDock();
 
-    if (input.inspectedNodeId) {
-      renderInspector(engine.nodeMap.get(input.inspectedNodeId) ?? null);
-    }
-    if (engine.result && !resultShown) {
-      showResultModal();
+      if (input.inspectedNodeId) {
+        renderInspector(engine.nodeMap.get(input.inspectedNodeId) ?? null);
+      }
+
+      if (engine.result && !resultShown) {
+        resultShown = true;
+        accumulator = 0;
+        if (engine.result.outcome === 'victory') {
+          if (activeRun) {
+            activeRun = completeBattleVictory(activeRun, engine.result.stats);
+            showRunView();
+          }
+        } else {
+          if (activeRun) {
+            activeRun = handleBattleDefeat(activeRun, engine.result.stats);
+            syncRunHudPill(activeRun);
+            if (activeRun.hearts > 0) {
+              showDefeatRetryModal(activeRun);
+            } else {
+              showRunView();
+            }
+          }
+        }
+      }
     }
   }
 
@@ -368,7 +589,7 @@ function tick(now: number): void {
 }
 
 // Bootstrap
-buildMenuOptions();
+showTitleView();
 syncSpellsDock();
 sprites.loadAll().then(() => {
   requestAnimationFrame(tick);

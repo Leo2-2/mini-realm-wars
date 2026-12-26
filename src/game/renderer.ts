@@ -1499,7 +1499,9 @@ export class GameRenderer {
 
   private drawSpellCursorPreview(engine: GameEngine, input: InputController): void {
     if (!input.armedSpell || engine.paused) return;
-    const tpl = INITIAL_SPELLS.find((s) => s.id === input.armedSpell);
+    const tpl =
+      engine.spells.find((s) => s.id === input.armedSpell) ??
+      INITIAL_SPELLS.find((s) => s.id === input.armedSpell);
     if (!tpl) return;
     const { x, y } = input.hoverWorld;
     if (x < -100 || y < -100) return;
