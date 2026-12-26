@@ -462,70 +462,12 @@ export function createRelicRuntime(relicIds: readonly RelicId[] = []): RelicRunt
   };
 }
 
-function getGlyphSvgInner(glyph: string, color: string): string {
-  switch (glyph) {
-    case 'shield':
-      return `<path d="M16 5 L25 9 V16 C25 22 21 26 16 28 C11 26 7 22 7 16 V9 Z" fill="${color}" stroke="#2a1d15" stroke-width="2"/><path d="M16 9 V24 M11 14 H21" stroke="#fff7df" stroke-width="2" stroke-linecap="round"/>`;
-    case 'sword':
-      return `<path d="M9 23 L22 10 L25 7 L23 12 L12 24 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.9"/><path d="M10 18 L15 23 M7 25 L11 21" stroke="#2a1d15" stroke-width="2.4" stroke-linecap="round"/>`;
-    case 'wing':
-      return `<path d="M7 22 C10 11 19 8 26 9 C22 14 21 17 19 20 C16 22 11 23 7 22 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.9"/><path d="M11 19 C15 15 19 13 23 12" stroke="#fff7df" stroke-width="1.8" stroke-linecap="round"/>`;
-    case 'flag':
-      return `<path d="M10 26 V7" stroke="#2a1d15" stroke-width="2.5" stroke-linecap="round"/><path d="M11 8 L24 11 L21 15 L24 19 L11 18 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.8"/>`;
-    case 'bell':
-      return `<path d="M16 7 C11 7 9 12 9 18 L7 21 H25 L23 18 C23 12 21 7 16 7 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.9"/><circle cx="16" cy="24" r="2.4" fill="#2a1d15"/>`;
-    case 'grain':
-      return `<path d="M16 26 V8" stroke="#2a1d15" stroke-width="2.2" stroke-linecap="round"/><ellipse cx="12" cy="13" rx="3.2" ry="1.9" transform="rotate(-35 12 13)" fill="${color}" stroke="#2a1d15" stroke-width="1.4"/><ellipse cx="20" cy="13" rx="3.2" ry="1.9" transform="rotate(35 20 13)" fill="${color}" stroke="#2a1d15" stroke-width="1.4"/><ellipse cx="12" cy="19" rx="3.4" ry="2" transform="rotate(-35 12 19)" fill="${color}" stroke="#2a1d15" stroke-width="1.4"/><ellipse cx="20" cy="19" rx="3.4" ry="2" transform="rotate(35 20 19)" fill="${color}" stroke="#2a1d15" stroke-width="1.4"/>`;
-    case 'arrow':
-      return `<path d="M8 24 L23 9" stroke="#2a1d15" stroke-width="2.4" stroke-linecap="round"/><path d="M16 9 H24 V17 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.6"/><circle cx="11" cy="21" r="2.6" fill="#63e86f" stroke="#2a1d15" stroke-width="1.4"/>`;
-    case 'tower':
-      return `<path d="M10 25 V12 H8 V8 H12 V10 H14 V8 H18 V10 H20 V8 H24 V12 H22 V25 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.8"/><rect x="14" y="17" width="4" height="8" rx="1" fill="#2a1d15"/>`;
-    case 'hourglass':
-      return `<path d="M9 7 H23 M9 25 H23" stroke="#2a1d15" stroke-width="2.4" stroke-linecap="round"/><path d="M11 8 L21 8 L17 16 L21 24 L11 24 L15 16 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.7"/>`;
-    case 'coin':
-      return `<circle cx="16" cy="16" r="9.5" fill="${color}" stroke="#2a1d15" stroke-width="2"/><circle cx="16" cy="16" r="6" fill="none" stroke="#fff4c4" stroke-width="1.6"/><path d="M16 12 V20" stroke="#2a1d15" stroke-width="2" stroke-linecap="round"/>`;
-    case 'hammer':
-      return `<path d="M9 24 L20 13" stroke="#2a1d15" stroke-width="2.6" stroke-linecap="round"/><rect x="16" y="7" width="10" height="6" rx="1.5" transform="rotate(42 21 10)" fill="${color}" stroke="#2a1d15" stroke-width="1.8"/>`;
-    case 'drum':
-      return `<ellipse cx="16" cy="13" rx="9" ry="4" fill="#fff2cf" stroke="#2a1d15" stroke-width="1.8"/><path d="M7 13 V21 C7 23.5 11 25 16 25 C21 25 25 23.5 25 21 V13" fill="${color}" stroke="#2a1d15" stroke-width="1.8"/><path d="M10 17 L16 23 L22 17" fill="none" stroke="#ffe58f" stroke-width="1.7"/>`;
-    case 'horn':
-      return `<path d="M8 21 C10 14 15 10 24 8 L25 16 C18 16 14 19 12 24 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.9"/><ellipse cx="24" cy="12" rx="2.2" ry="4.2" fill="#ffe799" stroke="#2a1d15" stroke-width="1.5"/>`;
-    case 'road':
-      return `<path d="M8 25 C12 20 11 15 16 12 C20 10 21 8 24 7" fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round"/><path d="M8 25 C12 20 11 15 16 12 C20 10 21 8 24 7" fill="none" stroke="#2a1d15" stroke-width="1.6" stroke-dasharray="3 3"/>`;
-    case 'scroll':
-      return `<rect x="9" y="8" width="14" height="16" rx="2.5" fill="${color}" stroke="#2a1d15" stroke-width="1.9"/><path d="M12 13 H20 M12 17 H20 M12 21 H17" stroke="#fff6e0" stroke-width="1.8" stroke-linecap="round"/>`;
-    case 'crossbow':
-      return `<path d="M8 15 C12 9 20 9 24 15" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round"/><path d="M16 7 V25 M10 15 H22" stroke="#2a1d15" stroke-width="2" stroke-linecap="round"/>`;
-    case 'echo':
-      return `<circle cx="16" cy="16" r="9" fill="none" stroke="${color}" stroke-width="2.2" stroke-dasharray="4 2"/><circle cx="16" cy="16" r="5" fill="${color}" stroke="#2a1d15" stroke-width="1.7"/><circle cx="16" cy="16" r="2" fill="#ffffff"/>`;
-    case 'spark':
-      return `<path d="M16 6 L19 13 L26 16 L19 19 L16 26 L13 19 L6 16 L13 13 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.8"/>`;
-    case 'dagger':
-      return `<path d="M10 23 L23 8 L20 16 L14 21 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.8"/><path d="M9 19 L14 24" stroke="#2a1d15" stroke-width="2.4" stroke-linecap="round"/>`;
-    case 'scythe':
-      return `<path d="M10 25 L20 9" stroke="#2a1d15" stroke-width="2.4" stroke-linecap="round"/><path d="M19 9 C13 6 8 9 7 15 C12 12 16 12 20 14 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.8"/>`;
-    case 'bolt':
-      return `<path d="M18 6 L9 17 H15 L13 26 L23 14 H17 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.8" stroke-linejoin="round"/>`;
-    case 'book':
-      return `<rect x="8" y="7" width="16" height="18" rx="2" fill="${color}" stroke="#2a1d15" stroke-width="1.9"/><path d="M12 7 V25 M15 13 H21 M15 17 H20" stroke="#fff7d6" stroke-width="1.8" stroke-linecap="round"/>`;
-    case 'star':
-      return `<path d="M16 6 L19 12.5 L26 13.5 L21 18.2 L22.2 25 L16 21.8 L9.8 25 L11 18.2 L6 13.5 L13 12.5 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.8" stroke-linejoin="round"/>`;
-    case 'crown':
-      return `<path d="M7 22 L9 10 L14 15 L16 8 L18 15 L23 10 L25 22 Z" fill="${color}" stroke="#2a1d15" stroke-width="1.9" stroke-linejoin="round"/><rect x="8" y="22" width="16" height="3" rx="1" fill="#ffec99" stroke="#2a1d15" stroke-width="1.5"/>`;
-    case 'sigil':
-      return `<polygon points="16,6 25,22 7,22" fill="none" stroke="${color}" stroke-width="2.4"/><polygon points="16,26 25,10 7,10" fill="none" stroke="#2a1d15" stroke-width="1.8"/><circle cx="16" cy="16" r="3" fill="${color}" stroke="#2a1d15" stroke-width="1.5"/>`;
-    case 'ram':
-      return `<rect x="7" y="13" width="14" height="7" rx="2" fill="${color}" stroke="#2a1d15" stroke-width="1.8"/><path d="M21 11 L26 16.5 L21 22 Z" fill="#ffe184" stroke="#2a1d15" stroke-width="1.8"/><circle cx="11" cy="23" r="2.2" fill="#2a1d15"/><circle cx="18" cy="23" r="2.2" fill="#2a1d15"/>`;
-    default:
-      return `<circle cx="16" cy="16" r="8" fill="${color}" stroke="#2a1d15" stroke-width="2"/>`;
-  }
+export function getRelicIconUrl(id: RelicId): string {
+  return `/sprites/relics/${id}.png`;
 }
 
 export function renderRelicSvg(id: RelicId, size = 32): string {
   const def = RELIC_MAP[id];
   const rm = RELIC_RARITY_META[def.rarity];
-  return `<svg class="relic-svg-icon rarity-${def.rarity}" width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true">
-    <rect x="2" y="2" width="28" height="28" rx="8" fill="#fffaf0" stroke="${rm.border}" stroke-width="2.4"/>
-    ${getGlyphSvgInner(def.glyph, def.accent)}
-  </svg>`;
+  return `<span class="relic-icon-frame rarity-${def.rarity}" style="--relic-size:${size}px;border-color:${rm.border}" aria-hidden="true"><img class="relic-sprite-icon" src="${getRelicIconUrl(id)}" width="${size}" height="${size}" alt="${def.name}" draggable="false" /></span>`;
 }

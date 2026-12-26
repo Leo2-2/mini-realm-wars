@@ -1,11 +1,20 @@
-import { getEliteAffixDef } from './affixes';
+import { getEliteAffixDef, renderEliteAffixIconHtml } from './affixes';
+import { CodexBookHandle, createCodexBookModal } from './codexUI';
 import { DIFFICULTIES } from './constants';
 import {
   getNodeEnemyBoost,
   getReachableNodeIds,
   getSpellLevel,
   getUnmaxedEquippedSpells,
+  SaveSlotIndex,
 } from './expedition';
+import { ALL_FACTION_IDS, CROWN_META, getFactionDef, renderCrownIconHtml, renderFactionIconHtml } from './factions';
+import {
+  getFactionUnlockProgress,
+  isFactionUnlocked,
+  MEDAL_DEFINITIONS,
+  MetaSaveState,
+} from './meta';
 import { getRelicDef, RELIC_RARITY_META, renderRelicSvg } from './relics';
 import { ACT_META, CAMP_CONFIG, EXPEDITION_MAX_ACTS, EXPEDITION_MAX_DEPTH } from './runData';
 import {
@@ -14,14 +23,25 @@ import {
   RunState,
   SpellLevel,
 } from './runTypes';
-import { getSpellDef, getSpellSpec, SIGNATURE_SPELL_ID } from './spells';
-import { DifficultyId, RelicId, SpellId, UniversalSpellId } from './types';
+import {
+  getSpellDef,
+  getSpellSpec,
+  renderSpellIconHtml,
+  SIGNATURE_SPELL_BY_FACTION,
+} from './spells';
+import { DifficultyId, FactionId, RelicId, SpellId, UniversalSpellId } from './types';
+
+export type TitleScreenView = 'menu' | 'saves' | 'faction';
 
 export interface RunUICallbacks {
   onSelectDifficulty: (diff: DifficultyId) => void;
-  onStartNewRun: (diff: DifficultyId) => void;
-  onContinueRun: () => void;
-  onAbandonRun: () => void;
+  onSelectFaction: (faction: FactionId) => void;
+  onToggleMute: () => boolean;
+  getMuted: () => boolean;
+  onStartNewRunInSlot: (slot: SaveSlotIndex, diff: DifficultyId, faction: FactionId) => void;
+  onContinueSaveSlot: (slot: SaveSlotIndex) => void;
+  onDeleteSaveSlot: (slot: SaveSlotIndex) => void;
+  onGateTransition: (swap: () => void) => void;
   onReturnTitle: () => void;
   onPickStarterSpell: (spellId: UniversalSpellId) => void;
   onEnterNode: (nodeId: string) => void;
@@ -46,6 +66,12 @@ const NODE_TYPE_META: Record<ExpeditionNodeType, { icon: string; badge: string }
   boss: { icon: '👑', badge: '幕底Boss' },
 };
 
+function renderNodeTypeIconHtml(type: ExpeditionNodeType, size = 36, extraClass = ''): string {
+  const meta = NODE_TYPE_META[type];
+  const cls = extraClass ? `emblem-sprite-icon node-sprite-icon ${extraClass}` : 'emblem-sprite-icon node-sprite-icon';
+  return `<img class="${cls}" src="/sprites/ui/node_${type}.png" width="${size}" height="${size}" alt="${meta.badge}" draggable="false" />`;
+}
+
 const LAYER_MILESTONE_LABEL: Record<number, string> = {
   12: 'Boss',
   11: '整备',
@@ -53,6 +79,27 @@ const LAYER_MILESTONE_LABEL: Record<number, string> = {
   8: '补给',
   5: '枢纽',
   4: '精英',
+};
+
+const FACTION_FORTRESS_SPRITE: Record<FactionId, string> = {
+  human: '/sprites/buildings/fortress_player_lv3.png',
+  elf: '/sprites/buildings/fortress_elf_lv3.png',
+  orc: '/sprites/buildings/fortress_orc_lv3.png',
+  undead: '/sprites/buildings/fortress_undead_lv3.png',
+};
+
+const FACTION_UNIT_SPRITE: Record<FactionId, string> = {
+  human: '/sprites/units/human_0.png',
+  elf: '/sprites/units/elf_0.png',
+  orc: '/sprites/units/orc_0.png',
+  undead: '/sprites/units/undead_0.png',
+};
+
+const DIFF_TIER_TITLE: Record<DifficultyId, string> = {
+  casual: '青铜木盾',
+  standard: '精钢军盾',
+  hard: '黄金骑盾',
+  master: '紫晶王盾',
 };
 
 function computeDisplayDepth(run: RunState): number {
@@ -72,8 +119,14 @@ function formatDuration(sec: number): string {
 export class RunUIController {
   private container: HTMLElement;
   private callbacks: RunUICallbacks;
-  private confirmingAbandon = false;
+  private titleScreen: TitleScreenView = 'menu';
+  private pendingNewSlot: SaveSlotIndex = 0;
+  private confirmingDeleteSlot: SaveSlotIndex | null = null;
+  private settingsOpen = false;
   private inspectedRelicId: RelicId | null = null;
+  private codexOpen = false;
+  private codexSpreadIndex = 0;
+  private codexBookHandle: CodexBookHandle | null = null;
   private mapObserver: ResizeObserver | null = null;
   private pendingRafId: number | null = null;
   private relicDismissCleanup: (() => void) | null = null;
@@ -106,195 +159,596 @@ export class RunUIController {
       this.relicDismissCleanup();
       this.relicDismissCleanup = null;
     }
+    if (this.codexBookHandle) {
+      this.codexBookHandle.destroy();
+      this.codexBookHandle = null;
+    }
   }
 
-  public renderTitle(savedRun: RunState | null, selectedDiff: DifficultyId): void {
+  private setSceneClass(scene: 'title' | 'starter' | 'run'): void {
+    this.container.classList.remove('kr-scene-title', 'kr-scene-starter', 'kr-scene-run');
+    this.container.classList.add(`kr-scene-${scene}`);
+  }
+
+  public renderTitle(
+    saveSlots: readonly [RunState | null, RunState | null, RunState | null],
+    selectedDiff: DifficultyId,
+    selectedFaction: FactionId,
+    meta: MetaSaveState,
+    screenOverride?: TitleScreenView
+  ): void {
     this.clearAsyncArtifacts();
+    this.setSceneClass('title');
     this.inspectedRelicId = null;
-    if (!savedRun) {
-      this.confirmingAbandon = false;
+
+    if (screenOverride) {
+      this.titleScreen = screenOverride;
+      this.confirmingDeleteSlot = null;
+      this.settingsOpen = false;
+      this.codexOpen = false;
     }
 
     this.container.innerHTML = '';
 
-    const scrollWrap = document.createElement('div');
-    scrollWrap.className = 'run-center-scroll title-scroll';
+    const rerenderSelf = () => {
+      this.renderTitle(saveSlots, selectedDiff, selectedFaction, meta);
+    };
 
-    const card = document.createElement('div');
-    card.className = 'run-card title-card';
+    const totalCrowns = ALL_FACTION_IDS.reduce(
+      (sum, f) => sum + Object.values(meta.factionCrowns[f]).filter(Boolean).length,
+      0
+    );
 
-    const header = document.createElement('div');
-    header.className = 'title-hero';
-    header.innerHTML = `
-      <div class="title-emblem">♛</div>
-      <div class="title-hero-text">
-        <h1>微境征途 · 肉鸽远征</h1>
-        <p>${EXPEDITION_MAX_ACTS}幕 × ${EXPEDITION_MAX_DEPTH}层羊皮纸爬塔 · 26件肉鸽圣物 · 8张精选地图骨架</p>
-      </div>
-    `;
-    card.appendChild(header);
-
-    if (savedRun) {
-      const displayDepth = computeDisplayDepth(savedRun);
-      const diffName = DIFFICULTIES[savedRun.difficulty].name;
-
-      const savePanel = document.createElement('div');
-      savePanel.className = 'saved-run-panel';
-
-      const spellsHtml = savedRun.equippedSpells
-        .map((spId) => {
-          const def = getSpellDef(spId);
-          return `<span>${def.icon} ${def.name} Lv.${getSpellLevel(savedRun, spId)}</span>`;
-        })
-        .join('');
-
-      const info = document.createElement('div');
-      info.className = 'saved-run-info';
-      info.innerHTML = `
-        <div class="saved-run-badge">📜 发现未完成的远征存档</div>
-        <div class="saved-run-meta">
-          <span>第 ${savedRun.act}/${EXPEDITION_MAX_ACTS} 幕 · 第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层</span>
-          <span>·</span>
-          <span>♥ ${savedRun.hearts}/${savedRun.maxHearts}</span>
-          <span>·</span>
-          <span>💰 ${savedRun.gold}</span>
-          <span>·</span>
-          <span>🏺 ${savedRun.relics.length} 圣物</span>
-          <span>·</span>
-          <span>${diffName}AI</span>
-        </div>
-        <div class="saved-run-spells">${spellsHtml}</div>
-      `;
-      savePanel.appendChild(info);
-
-      const actions = document.createElement('div');
-      actions.className = 'saved-run-actions';
-
-      const continueBtn = document.createElement('button');
-      continueBtn.className = 'primary-btn continue-run-btn';
-      continueBtn.id = 'btn-continue-run';
-      continueBtn.textContent = `▶ 继续远征（第 ${savedRun.act}/${EXPEDITION_MAX_ACTS} 幕 · ${displayDepth}F · ♥ ${savedRun.hearts}/${savedRun.maxHearts} · 🏺 ${savedRun.relics.length}）`;
-      continueBtn.addEventListener('click', () => {
-        this.confirmingAbandon = false;
-        this.callbacks.onContinueRun();
-      });
-      actions.appendChild(continueBtn);
-
-      if (!this.confirmingAbandon) {
-        const abandonBtn = document.createElement('button');
-        abandonBtn.className = 'secondary-btn abandon-btn';
-        abandonBtn.id = 'btn-abandon-run';
-        abandonBtn.textContent = '🗑 放弃存档';
-        abandonBtn.addEventListener('click', () => {
-          this.confirmingAbandon = true;
-          this.renderTitle(savedRun, selectedDiff);
-        });
-        actions.appendChild(abandonBtn);
-      } else {
-        const confirmRow = document.createElement('div');
-        confirmRow.className = 'abandon-confirm-row';
-
-        const promptLabel = document.createElement('span');
-        promptLabel.className = 'abandon-confirm-label';
-        promptLabel.textContent = '确认删除当前远征存档？';
-        confirmRow.appendChild(promptLabel);
-
-        const confirmYes = document.createElement('button');
-        confirmYes.className = 'danger-btn';
-        confirmYes.id = 'btn-confirm-abandon';
-        confirmYes.textContent = '确认放弃';
-        confirmYes.addEventListener('click', () => {
-          this.confirmingAbandon = false;
-          this.callbacks.onAbandonRun();
-        });
-        confirmRow.appendChild(confirmYes);
-
-        const confirmCancel = document.createElement('button');
-        confirmCancel.className = 'secondary-btn';
-        confirmCancel.id = 'btn-cancel-abandon';
-        confirmCancel.textContent = '取消';
-        confirmCancel.addEventListener('click', () => {
-          this.confirmingAbandon = false;
-          this.renderTitle(savedRun, selectedDiff);
-        });
-        confirmRow.appendChild(confirmCancel);
-
-        actions.appendChild(confirmRow);
-      }
-
-      savePanel.appendChild(actions);
-      card.appendChild(savePanel);
+    if (this.titleScreen === 'menu') {
+      this.renderHomeMenuScreen(saveSlots, selectedDiff, selectedFaction, meta, totalCrowns);
+    } else if (this.titleScreen === 'saves') {
+      this.renderSaveSlotsScreen(saveSlots, selectedDiff, selectedFaction, meta);
+    } else {
+      this.renderFactionSelectScreen(saveSlots, selectedDiff, selectedFaction, meta);
     }
 
-    const diffSection = document.createElement('div');
-    diffSection.className = 'modal-section';
+    if (this.settingsOpen) {
+      this.container.appendChild(
+        this.buildSettingsModal(selectedDiff, selectedFaction, meta, () => {
+          this.settingsOpen = false;
+          rerenderSelf();
+        })
+      );
+    }
 
-    const label = document.createElement('div');
-    label.className = 'section-label';
-    label.innerHTML = `
-      <span>选择 AI 操作难度</span>
-      <span class="fair-tag">四档难度间零数值差 · 仅改 AI 操作与意识</span>
+    if (this.codexOpen) {
+      this.codexBookHandle = createCodexBookModal(meta, this.codexSpreadIndex, {
+        onSpreadChange: (idx) => {
+          this.codexSpreadIndex = idx;
+        },
+        onClose: () => {
+          this.callbacks.onGateTransition(() => {
+            this.codexOpen = false;
+            this.codexBookHandle = null;
+            rerenderSelf();
+          });
+        },
+      });
+      this.container.appendChild(this.codexBookHandle.element);
+    }
+  }
+
+  private renderHomeMenuScreen(
+    saveSlots: readonly [RunState | null, RunState | null, RunState | null],
+    selectedDiff: DifficultyId,
+    selectedFaction: FactionId,
+    meta: MetaSaveState,
+    totalCrowns: number
+  ): void {
+    const stage = document.createElement('div');
+    stage.className = 'kr-home-stage';
+
+    const col = document.createElement('div');
+    col.className = 'kr-home-center-col';
+
+    const logoWrap = document.createElement('div');
+    logoWrap.className = 'kr-home-logo-wrap';
+    logoWrap.innerHTML = `
+      <img class="kr-home-logo-img" src="/sprites/ui/title_logo.png" alt="微境征途" draggable="false" />
     `;
-    diffSection.appendChild(label);
+    col.appendChild(logoWrap);
+
+    const stack = document.createElement('div');
+    stack.className = 'kr-home-btn-stack';
+
+    const startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.id = 'btn-menu-start';
+    startBtn.className = 'kr-stone-menu-btn is-primary';
+    startBtn.innerHTML = `
+      <span class="kr-stone-corner tl"></span><span class="kr-stone-corner tr"></span>
+      <span class="kr-stone-corner bl"></span><span class="kr-stone-corner br"></span>
+      <span class="kr-stone-btn-label">开始游戏</span>
+    `;
+    startBtn.addEventListener('click', () => {
+      this.callbacks.onGateTransition(() => {
+        this.titleScreen = 'saves';
+        this.confirmingDeleteSlot = null;
+        this.renderTitle(saveSlots, selectedDiff, selectedFaction, meta);
+      });
+    });
+    stack.appendChild(startBtn);
+
+    const settingsBtn = document.createElement('button');
+    settingsBtn.type = 'button';
+    settingsBtn.id = 'btn-menu-settings';
+    settingsBtn.className = 'kr-stone-menu-btn';
+    settingsBtn.innerHTML = `
+      <span class="kr-stone-corner tl"></span><span class="kr-stone-corner tr"></span>
+      <span class="kr-stone-corner bl"></span><span class="kr-stone-corner br"></span>
+      <span class="kr-stone-btn-label">设　置</span>
+      <span class="kr-stone-btn-sub">当前难度：${DIFFICULTIES[selectedDiff].name}AI</span>
+    `;
+    settingsBtn.addEventListener('click', () => {
+      this.settingsOpen = true;
+      this.renderTitle(saveSlots, selectedDiff, selectedFaction, meta);
+    });
+    stack.appendChild(settingsBtn);
+
+    const codexBtn = document.createElement('button');
+    codexBtn.type = 'button';
+    codexBtn.id = 'btn-open-codex';
+    codexBtn.className = 'kr-stone-menu-btn';
+    codexBtn.innerHTML = `
+      <span class="kr-stone-corner tl"></span><span class="kr-stone-corner tr"></span>
+      <span class="kr-stone-corner bl"></span><span class="kr-stone-corner br"></span>
+      <span class="kr-stone-btn-label">图　鉴</span>
+      <span class="kr-stone-btn-sub">🏅 ${meta.medals.length}/${MEDAL_DEFINITIONS.length} · 👑 ${totalCrowns}/16</span>
+    `;
+    codexBtn.addEventListener('click', () => {
+      this.callbacks.onGateTransition(() => {
+        this.codexOpen = true;
+        this.renderTitle(saveSlots, selectedDiff, selectedFaction, meta);
+      });
+    });
+    stack.appendChild(codexBtn);
+
+    col.appendChild(stack);
+    stage.appendChild(col);
+    this.container.appendChild(stage);
+  }
+
+  private renderSaveSlotsScreen(
+    saveSlots: readonly [RunState | null, RunState | null, RunState | null],
+    selectedDiff: DifficultyId,
+    selectedFaction: FactionId,
+    meta: MetaSaveState
+  ): void {
+    const stage = document.createElement('div');
+    stage.className = 'kr-saves-stage';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'kr-saves-wrap';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.id = 'btn-saves-close';
+    closeBtn.className = 'kr-stone-close-tab';
+    closeBtn.title = '返回主标题';
+    closeBtn.innerHTML = '<span>✕</span>';
+    closeBtn.addEventListener('click', () => {
+      this.callbacks.onGateTransition(() => {
+        this.titleScreen = 'menu';
+        this.confirmingDeleteSlot = null;
+        this.renderTitle(saveSlots, selectedDiff, selectedFaction, meta);
+      });
+    });
+    wrap.appendChild(closeBtn);
+
+    const frame = document.createElement('div');
+    frame.className = 'kr-stone-panel kr-saves-panel';
+    frame.innerHTML = `
+      <span class="kr-stone-corner tl"></span><span class="kr-stone-corner tr"></span>
+      <span class="kr-stone-corner bl"></span><span class="kr-stone-corner br"></span>
+      <div class="kr-saves-header">选择远征存档</div>
+    `;
+
+    const slotList = document.createElement('div');
+    slotList.className = 'kr-saves-list';
+
+    const slotIndices: readonly SaveSlotIndex[] = [0, 1, 2];
+    for (const slotIdx of slotIndices) {
+      const slotRun = saveSlots[slotIdx];
+      const slotEl = document.createElement('div');
+      slotEl.className = `kr-save-slot-card${slotRun ? ' is-occupied' : ' is-empty'}`;
+      slotEl.dataset.saveSlot = String(slotIdx);
+      slotEl.setAttribute('role', 'button');
+      slotEl.tabIndex = 0;
+
+      if (slotRun) {
+        const displayDepth = computeDisplayDepth(slotRun);
+        const diffName = DIFFICULTIES[slotRun.difficulty].name;
+        const savedFac = getFactionDef(slotRun.faction ?? 'human');
+        const spellsHtml = slotRun.equippedSpells
+          .map((spId) => {
+            const def = getSpellDef(spId);
+            return `<span class="kr-slot-spell-pill">${renderSpellIconHtml(spId, 16)}<span>${def.name} Lv.${getSpellLevel(slotRun, spId)}</span></span>`;
+          })
+          .join('');
+
+        slotEl.innerHTML = `
+          <div class="kr-slot-occupied-head">
+            <div class="kr-slot-title-group">
+              <span class="kr-slot-num-title">存档 ${slotIdx + 1}</span>
+              <span class="kr-slot-fac-badge">${renderFactionIconHtml(savedFac.id, 20)}<span>${savedFac.name}</span></span>
+            </div>
+            <div class="kr-slot-del-zone"></div>
+          </div>
+          <div class="kr-slot-stats-row">
+            <span class="kr-slot-stat">🗺 第 ${slotRun.act}/${EXPEDITION_MAX_ACTS} 幕 · ${displayDepth}/${EXPEDITION_MAX_DEPTH}F</span>
+            <span class="kr-slot-stat is-heart">♥ ${slotRun.hearts}/${slotRun.maxHearts}</span>
+            <span class="kr-slot-stat is-gold">💰 ${slotRun.gold}</span>
+            <span class="kr-slot-stat">🏺 ${slotRun.relics.length}</span>
+            <span class="kr-slot-stat">🛡 ${diffName}AI</span>
+          </div>
+          <div class="kr-slot-bottom-row">
+            <div class="kr-slot-spells-row">${spellsHtml}</div>
+            <span class="kr-slot-resume-hint">▶ 继续远征</span>
+          </div>
+        `;
+
+        const delZone = slotEl.querySelector('.kr-slot-del-zone') as HTMLElement;
+        if (this.confirmingDeleteSlot === slotIdx) {
+          const yesBtn = document.createElement('button');
+          yesBtn.type = 'button';
+          yesBtn.className = 'kr-slot-mini-btn is-danger';
+          yesBtn.textContent = '确认删除';
+          yesBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.confirmingDeleteSlot = null;
+            this.callbacks.onDeleteSaveSlot(slotIdx);
+          });
+
+          const noBtn = document.createElement('button');
+          noBtn.type = 'button';
+          noBtn.className = 'kr-slot-mini-btn';
+          noBtn.textContent = '取消';
+          noBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.confirmingDeleteSlot = null;
+            this.renderTitle(saveSlots, selectedDiff, selectedFaction, meta);
+          });
+          delZone.appendChild(yesBtn);
+          delZone.appendChild(noBtn);
+        } else {
+          const trashBtn = document.createElement('button');
+          trashBtn.type = 'button';
+          trashBtn.className = 'kr-slot-trash-btn';
+          trashBtn.title = `清空存档 ${slotIdx + 1}`;
+          trashBtn.textContent = '🗑';
+          trashBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.confirmingDeleteSlot = slotIdx;
+            this.renderTitle(saveSlots, selectedDiff, selectedFaction, meta);
+          });
+          delZone.appendChild(trashBtn);
+        }
+
+        const triggerContinue = () => {
+          this.confirmingDeleteSlot = null;
+          this.callbacks.onContinueSaveSlot(slotIdx);
+        };
+        slotEl.addEventListener('click', triggerContinue);
+        slotEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            triggerContinue();
+          }
+        });
+      } else {
+        slotEl.innerHTML = `
+          <div class="kr-slot-empty-main">新游戏</div>
+          <div class="kr-slot-empty-sub">存档 ${slotIdx + 1} · 空槽位（点击选择阵营出征）</div>
+        `;
+        const triggerNewSlot = () => {
+          this.confirmingDeleteSlot = null;
+          this.callbacks.onGateTransition(() => {
+            this.pendingNewSlot = slotIdx;
+            this.titleScreen = 'faction';
+            this.renderTitle(saveSlots, selectedDiff, selectedFaction, meta);
+          });
+        };
+        slotEl.addEventListener('click', triggerNewSlot);
+        slotEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            triggerNewSlot();
+          }
+        });
+      }
+
+      slotList.appendChild(slotEl);
+    }
+
+    frame.appendChild(slotList);
+    wrap.appendChild(frame);
+    stage.appendChild(wrap);
+    this.container.appendChild(stage);
+  }
+
+  private renderFactionSelectScreen(
+    saveSlots: readonly [RunState | null, RunState | null, RunState | null],
+    selectedDiff: DifficultyId,
+    selectedFaction: FactionId,
+    meta: MetaSaveState
+  ): void {
+    const scrollWrap = document.createElement('div');
+    scrollWrap.className = 'run-center-scroll title-scroll kr-title-stage';
+
+    const shell = document.createElement('div');
+    shell.className = 'kr-title-shell kr-faction-pick-shell';
+
+    const crestBar = document.createElement('div');
+    crestBar.className = 'kr-title-crest-bar';
+    crestBar.innerHTML = `
+      <button type="button" class="kr-top-wood-pill is-left" id="btn-faction-back">
+        ← 返回存档
+      </button>
+      <div class="kr-hero-ribbon">
+        <div class="kr-royal-crest" aria-hidden="true">⚔</div>
+        <div class="kr-ribbon-banner">
+          <h1>选择出征王国阵营</h1>
+        </div>
+        <div class="kr-ribbon-subplate">
+          <span>存档 ${this.pendingNewSlot + 1} · 新远征</span>
+          <i>·</i>
+          <span>当前难度：${DIFFICULTIES[selectedDiff].name}AI</span>
+          <i>·</i>
+          <span>纯图鉴解锁 · 零永久数值膨胀</span>
+        </div>
+      </div>
+      <button type="button" class="kr-top-wood-pill is-right" id="btn-faction-settings">
+        ⚙ 难度：${DIFFICULTIES[selectedDiff].name}AI
+      </button>
+    `;
+    crestBar.querySelector('#btn-faction-back')?.addEventListener('click', () => {
+      this.callbacks.onGateTransition(() => {
+        this.titleScreen = 'saves';
+        this.renderTitle(saveSlots, selectedDiff, selectedFaction, meta);
+      });
+    });
+    crestBar.querySelector('#btn-faction-settings')?.addEventListener('click', () => {
+      this.settingsOpen = true;
+      this.renderTitle(saveSlots, selectedDiff, selectedFaction, meta);
+    });
+    shell.appendChild(crestBar);
+
+    const card = document.createElement('div');
+    card.className = 'kr-wood-panel kr-title-board';
+    card.innerHTML = `
+      <span class="kr-rivet tl" aria-hidden="true"></span>
+      <span class="kr-rivet tr" aria-hidden="true"></span>
+      <span class="kr-rivet bl" aria-hidden="true"></span>
+      <span class="kr-rivet br" aria-hidden="true"></span>
+    `;
+
+    const body = document.createElement('div');
+    body.className = 'kr-parchment-body';
+
+    const factionSection = document.createElement('div');
+    factionSection.className = 'kr-section';
+
+    const factionGrid = document.createElement('div');
+    factionGrid.className = 'kr-faction-grid';
+    for (const facId of ALL_FACTION_IDS) {
+      const def = getFactionDef(facId);
+      const unlocked = isFactionUnlocked(meta, facId);
+      const sigDef = getSpellDef(def.signatureSpellId);
+      const crowns = meta.factionCrowns[facId];
+      const crownHtml = DIFF_ORDER.map((d) =>
+        crowns[d]
+          ? `<span class="mini-crown earned" title="已获${CROWN_META[d].label}">${renderCrownIconHtml(d, 15)}</span>`
+          : `<span class="mini-crown" title="未获${CROWN_META[d].label}">·</span>`
+      ).join('');
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `kr-faction-card faction-card${facId === selectedFaction ? ' active' : ''}${!unlocked ? ' is-locked' : ''}`;
+      btn.dataset.faction = facId;
+      btn.style.setProperty('--faction-accent', def.visual.primary);
+      btn.style.setProperty('--faction-dark', def.visual.dark);
+      btn.innerHTML = `
+        <div class="kr-fac-banner-top">
+          <span class="kr-fac-status">${facId === selectedFaction ? '★ 出征中' : unlocked ? '可出征' : '🔒 未解锁'}</span>
+          <span class="faction-crowns-mini">${crownHtml}</span>
+        </div>
+        <div class="kr-fac-showcase">
+          <div class="kr-fac-emblem-ring">${renderFactionIconHtml(facId, 44)}</div>
+          <img class="kr-fac-unit-sprite" src="${FACTION_UNIT_SPRITE[facId]}" alt="${def.unitStats.label}" draggable="false" />
+        </div>
+        <div class="kr-fac-name">${def.name}</div>
+        <div class="kr-fac-sub">${unlocked ? def.archetype : getFactionUnlockProgress(meta, facId)}</div>
+        <div class="kr-fac-sig">${renderSpellIconHtml(def.signatureSpellId, 18)}<span>${sigDef.name}</span></div>
+      `;
+      if (unlocked) {
+        btn.addEventListener('click', () => {
+          this.callbacks.onSelectFaction(facId);
+        });
+      } else {
+        btn.disabled = true;
+        btn.title = `未解锁：${def.unlockSummary}`;
+      }
+      factionGrid.appendChild(btn);
+    }
+    factionSection.appendChild(factionGrid);
+
+    const selFac = getFactionDef(selectedFaction);
+    const selSig = getSpellDef(selFac.signatureSpellId);
+    const selSigLv1 = getSpellSpec(selFac.signatureSpellId, 1);
+    const factionBar = document.createElement('div');
+    factionBar.className = 'kr-faction-dossier';
+    factionBar.style.setProperty('--faction-accent', selFac.visual.primary);
+    factionBar.style.setProperty('--faction-dark', selFac.visual.dark);
+    factionBar.innerHTML = `
+      <div class="kr-dossier-diorama">
+        <img class="kr-dossier-fortress" src="${FACTION_FORTRESS_SPRITE[selFac.id]}" alt="${selFac.name}要塞" draggable="false" />
+        <img class="kr-dossier-unit" src="${FACTION_UNIT_SPRITE[selFac.id]}" alt="${selFac.unitStats.label}" draggable="false" />
+        <span class="kr-dossier-plate">${selFac.name}</span>
+      </div>
+      <div class="kr-dossier-body">
+        <div class="kr-dossier-row">
+          <span class="kr-dossier-tag is-passive">派系被动 · ${selFac.passiveTitle}</span>
+          <span class="kr-dossier-desc">${selFac.passiveDesc}</span>
+        </div>
+        <div class="kr-dossier-row">
+          <span class="kr-dossier-tag is-sig">槽位 1 招牌技</span>
+          <span class="kr-dossier-spell">
+            ${renderSpellIconHtml(selFac.signatureSpellId, 20)}
+            <strong>${selSig.name}</strong>
+            <span>（${selSigLv1.shortDesc}，CD ${selSigLv1.baseCooldown}s）</span>
+            <em class="kr-slot2-hint">· 槽位 2 启程 8选3 定型</em>
+          </span>
+        </div>
+      </div>
+    `;
+    factionSection.appendChild(factionBar);
+    body.appendChild(factionSection);
+
+    const footer = document.createElement('div');
+    footer.className = 'kr-title-cta';
+
+    const startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.className = 'kr-war-cta start-run-btn';
+    startBtn.id = 'btn-start-new-run';
+    startBtn.innerHTML = `<span class="kr-cta-main">⚔ 吹响号角 · 率领${selFac.name}开启存档 ${this.pendingNewSlot + 1}</span>`;
+    startBtn.addEventListener('click', () => {
+      this.callbacks.onStartNewRunInSlot(this.pendingNewSlot, selectedDiff, selectedFaction);
+    });
+    footer.appendChild(startBtn);
+    body.appendChild(footer);
+
+    card.appendChild(body);
+    shell.appendChild(card);
+    scrollWrap.appendChild(shell);
+    this.container.appendChild(scrollWrap);
+  }
+
+  private buildSettingsModal(
+    selectedDiff: DifficultyId,
+    selectedFaction: FactionId,
+    meta: MetaSaveState,
+    onClose: () => void
+  ): HTMLElement {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'kr-settings-backdrop';
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) onClose();
+    });
+
+    const wrap = document.createElement('div');
+    wrap.className = 'kr-settings-wrap';
+
+    const closeTab = document.createElement('button');
+    closeTab.type = 'button';
+    closeTab.id = 'btn-settings-close';
+    closeTab.className = 'kr-stone-close-tab';
+    closeTab.title = '关闭设置';
+    closeTab.innerHTML = '<span>✕</span>';
+    closeTab.addEventListener('click', onClose);
+    wrap.appendChild(closeTab);
+
+    const panel = document.createElement('div');
+    panel.className = 'kr-stone-panel kr-settings-panel';
+    panel.innerHTML = `
+      <span class="kr-stone-corner tl"></span><span class="kr-stone-corner tr"></span>
+      <span class="kr-stone-corner bl"></span><span class="kr-stone-corner br"></span>
+      <div class="kr-saves-header">⚙ 远征设置</div>
+    `;
+
+    const inner = document.createElement('div');
+    inner.className = 'kr-parchment-body kr-settings-body';
+
+    const diffSec = document.createElement('div');
+    diffSec.className = 'kr-section';
+    diffSec.innerHTML = `
+      <div class="kr-section-head">
+        <span class="kr-section-title">🛡 AI 操作难度</span>
+        <span class="kr-fair-seal">⚖ 四档难度零数值差 · 仅改 AI 操作与意识</span>
+      </div>
+    `;
 
     const grid = document.createElement('div');
-    grid.className = 'option-grid four-col';
-
+    grid.className = 'kr-diff-grid kr-settings-diff-grid';
     for (const diffId of DIFF_ORDER) {
       const d = DIFFICULTIES[diffId];
+      const hasCrown = meta.factionCrowns[selectedFaction][diffId];
       const choiceBtn = document.createElement('button');
-      choiceBtn.className = `choice-card${diffId === selectedDiff ? ' active' : ''}`;
+      choiceBtn.type = 'button';
+      choiceBtn.className = `kr-diff-card tier-${diffId}${diffId === selectedDiff ? ' active' : ''}`;
       choiceBtn.dataset.difficulty = diffId;
       choiceBtn.innerHTML = `
-        <div class="choice-title">
-          <span>${d.name}</span>
-          <span class="choice-tag">${d.badge}</span>
+        <div class="kr-diff-shield ${hasCrown ? 'earned' : 'unearned'}" title="${DIFF_TIER_TITLE[diffId]}${hasCrown ? '（已通关）' : ''}">
+          ${renderCrownIconHtml(diffId, 24)}
         </div>
-        <div class="choice-sub">${d.summary}</div>
+        <div class="kr-diff-info">
+          <div class="kr-diff-top">
+            <span class="kr-diff-name">${d.name}</span>
+            <span class="kr-diff-tag">${d.badge}</span>
+          </div>
+          <div class="kr-diff-sub">${d.summary}</div>
+        </div>
       `;
       choiceBtn.addEventListener('click', () => {
         this.callbacks.onSelectDifficulty(diffId);
       });
       grid.appendChild(choiceBtn);
     }
-    diffSection.appendChild(grid);
+    diffSec.appendChild(grid);
 
     const diffDesc = document.createElement('div');
-    diffDesc.className = 'diff-desc';
-    diffDesc.textContent = `【${DIFFICULTIES[selectedDiff].name}】${DIFFICULTIES[selectedDiff].detail}`;
-    diffSection.appendChild(diffDesc);
-    card.appendChild(diffSection);
+    diffDesc.className = 'kr-diff-inscription';
+    diffDesc.innerHTML = `<strong>【${DIFFICULTIES[selectedDiff].name}】</strong>${DIFFICULTIES[selectedDiff].detail}`;
+    diffSec.appendChild(diffDesc);
+    inner.appendChild(diffSec);
 
-    const factionBar = document.createElement('div');
-    factionBar.className = 'faction-bar';
-    factionBar.innerHTML = `
-      <div class="faction-badge">🛡 人类圣殿（2 槽位构筑远征）</div>
-      <div class="faction-passive">
-        升级消耗 <strong>-20%</strong> · 己方防御 <strong>+15%</strong> · 槽位 1 固定 <strong>🛡 圣光壁垒</strong>，槽位 2 启程 <strong>8 选 3 抽 1</strong> 定型
+    const audioRow = document.createElement('div');
+    audioRow.className = 'kr-settings-audio-row';
+    const isMuted = this.callbacks.getMuted();
+    audioRow.innerHTML = `
+      <div class="kr-settings-audio-label">
+        <strong>🎵 游戏音效</strong>
+        <span>包含行军、法术、大门过场与图鉴翻页音效</span>
       </div>
     `;
-    card.appendChild(factionBar);
-
-    const footer = document.createElement('div');
-    footer.className = 'title-cta-row';
-
-    const startBtn = document.createElement('button');
-    startBtn.className = 'primary-btn start-run-btn';
-    startBtn.id = 'btn-start-new-run';
-    startBtn.textContent = savedRun ? '⚔ 开始新远征（将覆盖旧档）' : '⚔ 开始新远征';
-    startBtn.addEventListener('click', () => {
-      this.confirmingAbandon = false;
-      this.callbacks.onStartNewRun(selectedDiff);
+    const muteToggle = document.createElement('button');
+    muteToggle.type = 'button';
+    muteToggle.id = 'btn-settings-mute';
+    muteToggle.className = `kr-btn ${isMuted ? 'kr-btn-wood' : 'kr-btn-emerald'}`;
+    muteToggle.textContent = isMuted ? '🔇 已静音（点击开启）' : '🔊 已开启（点击静音）';
+    muteToggle.addEventListener('click', () => {
+      const nextMuted = this.callbacks.onToggleMute();
+      muteToggle.className = `kr-btn ${nextMuted ? 'kr-btn-wood' : 'kr-btn-emerald'}`;
+      muteToggle.textContent = nextMuted ? '🔇 已静音（点击开启）' : '🔊 已开启（点击静音）';
     });
-    footer.appendChild(startBtn);
-    card.appendChild(footer);
+    audioRow.appendChild(muteToggle);
+    inner.appendChild(audioRow);
 
-    scrollWrap.appendChild(card);
-    this.container.appendChild(scrollWrap);
+    const doneRow = document.createElement('div');
+    doneRow.className = 'kr-settings-footer';
+    const doneBtn = document.createElement('button');
+    doneBtn.type = 'button';
+    doneBtn.id = 'btn-settings-done';
+    doneBtn.className = 'kr-btn kr-btn-emerald kr-settings-done-btn';
+    doneBtn.textContent = '✔ 保存并返回';
+    doneBtn.addEventListener('click', onClose);
+    doneRow.appendChild(doneBtn);
+    inner.appendChild(doneRow);
+
+    panel.appendChild(inner);
+    wrap.appendChild(panel);
+    backdrop.appendChild(wrap);
+    return backdrop;
   }
 
   public renderRunPhase(run: RunState, feedbackMsg?: string): void {
     this.clearAsyncArtifacts();
+    this.setSceneClass(run.phase === 'starter_spell' ? 'starter' : 'run');
     this.container.innerHTML = '';
 
     if (run.phase === 'summary') {
@@ -364,7 +818,8 @@ export class RunUIController {
 
     const diffBadge = document.createElement('div');
     diffBadge.className = 'run-pill diff-pill';
-    diffBadge.textContent = `${diffName}AI`;
+    const facDef = getFactionDef(run.faction ?? 'human');
+    diffBadge.innerHTML = `${renderFactionIconHtml(facDef.id, 18)}<span>${facDef.name} · ${diffName}AI</span>`;
     left.appendChild(diffBadge);
 
     if (run.nextBattleBonusTroops > 0) {
@@ -384,7 +839,7 @@ export class RunUIController {
       const spBadge = document.createElement('span');
       spBadge.className = `run-spell-chip lv-${lv}`;
       spBadge.title = `${def.name} Lv.${lv}：${spec.shortDesc}`;
-      spBadge.textContent = `${def.icon} ${def.name} Lv.${lv}`;
+      spBadge.innerHTML = `${renderSpellIconHtml(spId, 18)}<span>${def.name} Lv.${lv}</span>`;
       center.appendChild(spBadge);
     }
 
@@ -394,7 +849,7 @@ export class RunUIController {
     const bossBadge = document.createElement('div');
     bossBadge.className = 'run-pill boss-preview-pill';
     bossBadge.title = actInfo.boss.note;
-    bossBadge.textContent = `👑 ${actInfo.boss.title}`;
+    bossBadge.innerHTML = `${renderNodeTypeIconHtml('boss', 18)}<span>${actInfo.boss.title}</span>`;
     right.appendChild(bossBadge);
 
     const titleBtn = document.createElement('button');
@@ -486,31 +941,73 @@ export class RunUIController {
 
   private renderStarterSpellView(run: RunState): void {
     const scroll = document.createElement('div');
-    scroll.className = 'run-center-scroll';
+    scroll.className = 'run-center-scroll kr-starter-stage';
 
-    const panel = document.createElement('div');
-    panel.className = 'run-card phase-panel starter-panel';
+    const facDef = getFactionDef(run.faction ?? 'human');
+    const sigSpellId = SIGNATURE_SPELL_BY_FACTION[run.faction ?? 'human'] ?? 'holy_shield';
+    const sigDef = getSpellDef(sigSpellId);
+    const sigSpec = getSpellSpec(sigSpellId, 1);
 
-    const sigDef = getSpellDef(SIGNATURE_SPELL_ID);
-    const sigSpec = getSpellSpec(SIGNATURE_SPELL_ID, 1);
+    const shell = document.createElement('div');
+    shell.className = 'kr-starter-shell';
+    shell.style.setProperty('--faction-accent', facDef.visual.primary);
+    shell.style.setProperty('--faction-dark', facDef.visual.dark);
 
-    panel.innerHTML = `
-      <div class="phase-header">
-        <div class="phase-icon">✨</div>
-        <div>
-          <h2>启程法术三选一 · 定型本局双技组合</h2>
-          <p>全局共 2 个主动法术槽位：槽位 1 固定为派系招牌技，请从以下 3 个随机通用法术中挑选 1 个装入槽位 2（本局定型不可更换，可升至 Lv.3）。</p>
-        </div>
+    const ribbonWrap = document.createElement('div');
+    ribbonWrap.className = 'kr-starter-ribbon-wrap';
+    ribbonWrap.innerHTML = `
+      <div class="kr-starter-emblem-crest">${renderFactionIconHtml(facDef.id, 42)}</div>
+      <div class="kr-ribbon-banner is-arcane">
+        <h2>${facDef.name} · 启程秘法三选一</h2>
       </div>
-      <div class="starter-signature-banner">
-        <span class="sig-slot-tag">槽位 1（固定招牌技）</span>
-        <strong>${sigDef.icon} ${sigDef.name} Lv.1</strong>
-        <span>· ${sigSpec.shortDesc}（CD ${sigSpec.baseCooldown}s）</span>
+      <div class="kr-ribbon-subplate is-arcane">
+        <span>从 3 卷通用秘法中择一装入槽位 2 · 本局定型 · 可精炼升至 Lv.3</span>
       </div>
     `;
+    shell.appendChild(ribbonWrap);
+
+    const panel = document.createElement('div');
+    panel.className = 'kr-wood-panel kr-starter-board';
+    panel.innerHTML = `
+      <span class="kr-rivet tl" aria-hidden="true"></span>
+      <span class="kr-rivet tr" aria-hidden="true"></span>
+      <span class="kr-rivet bl" aria-hidden="true"></span>
+      <span class="kr-rivet br" aria-hidden="true"></span>
+    `;
+
+    const body = document.createElement('div');
+    body.className = 'kr-parchment-body';
+
+    const loadout = document.createElement('div');
+    loadout.className = 'kr-loadout-rack';
+    loadout.innerHTML = `
+      <div class="kr-slot-box is-filled">
+        <div class="kr-slot-icon-frame">${renderSpellIconHtml(sigSpellId, 44)}</div>
+        <div class="kr-slot-info">
+          <div class="kr-slot-head">
+            <span class="kr-slot-tag is-locked">槽位 1 · ${facDef.name}招牌技</span>
+            <span class="kr-slot-cd">⏳ ${sigSpec.baseCooldown}s</span>
+          </div>
+          <div class="kr-slot-title"><strong>${sigDef.name}</strong> <span class="kr-lv-chip lv1">Lv.1</span></div>
+          <div class="kr-slot-desc">${sigSpec.shortDesc}</div>
+        </div>
+      </div>
+      <div class="kr-slot-plus" aria-hidden="true">＋</div>
+      <div class="kr-slot-box is-pending">
+        <div class="kr-slot-icon-frame is-empty">?</div>
+        <div class="kr-slot-info">
+          <div class="kr-slot-head">
+            <span class="kr-slot-tag is-open">槽位 2 · 待装配</span>
+          </div>
+          <div class="kr-slot-title"><strong>点击下方任一秘法石碑</strong></div>
+          <div class="kr-slot-desc">双法术独立纯 CD 轮转，搭配圣物可形成连招构筑</div>
+        </div>
+      </div>
+    `;
+    body.appendChild(loadout);
 
     const grid = document.createElement('div');
-    grid.className = 'reward-grid starter-spell-grid';
+    grid.className = 'kr-spell-grid';
 
     for (const spId of run.starterSpellChoices) {
       const def = getSpellDef(spId);
@@ -518,20 +1015,31 @@ export class RunUIController {
       const lv3 = getSpellSpec(spId, 3);
 
       const card = document.createElement('button');
-      card.className = 'reward-card starter-spell-card';
+      card.type = 'button';
+      card.className = 'kr-spell-tablet starter-spell-card';
       card.dataset.starterSpellId = spId;
+      card.style.setProperty('--spell-accent', def.color);
       card.innerHTML = `
-        <div class="reward-top">
-          <span class="reward-icon">${def.icon}</span>
-          <span class="reward-badge">${def.roleTag}</span>
+        <div class="kr-tablet-stage">
+          <span class="kr-tablet-cd">⏳ ${lv1.baseCooldown}s</span>
+          <div class="kr-spell-medallion">
+            ${renderSpellIconHtml(spId, 86, 'kr-spell-hero-img')}
+          </div>
+          <span class="kr-tablet-role">${def.roleTag}</span>
         </div>
-        <div class="reward-title">${def.name} <small>CD ${lv1.baseCooldown}s</small></div>
-        <div class="reward-sub">
-          <div><strong>Lv.1：</strong>${lv1.shortDesc}</div>
-          <div class="starter-lv3-preview"><strong>满级 Lv.3：</strong>${lv3.shortDesc}（CD ${lv3.baseCooldown}s）</div>
-          <div class="starter-hint">操作：${def.usageHint}</div>
+        <div class="kr-tablet-body">
+          <div class="kr-tablet-name">${def.name}</div>
+          <div class="kr-tablet-lv1">
+            <span class="kr-lv-chip lv1">Lv.1</span>
+            <span>${lv1.shortDesc}</span>
+          </div>
+          <div class="kr-tablet-lv3">
+            <span class="kr-lv-chip lv3">★ Lv.3</span>
+            <span>${lv3.shortDesc}（CD ${lv3.baseCooldown}s）</span>
+          </div>
+          <div class="kr-tablet-hint">🎯 ${def.usageHint}</div>
         </div>
-        <div class="reward-cta">装入槽位 2 并启程 →</div>
+        <div class="kr-tablet-cta">✦ 装入槽位 2 并启程 →</div>
       `;
       card.addEventListener('click', () => {
         this.callbacks.onPickStarterSpell(spId);
@@ -539,8 +1047,10 @@ export class RunUIController {
       grid.appendChild(card);
     }
 
-    panel.appendChild(grid);
-    scroll.appendChild(panel);
+    body.appendChild(grid);
+    panel.appendChild(body);
+    shell.appendChild(panel);
+    scroll.appendChild(shell);
     this.container.appendChild(scroll);
   }
 
@@ -637,7 +1147,7 @@ export class RunUIController {
 
         const meta = NODE_TYPE_META[node.type];
         btn.innerHTML = `
-          <span class="map-node-icon">${meta.icon}</span>
+          <span class="map-node-icon">${renderNodeTypeIconHtml(node.type, node.type === 'boss' ? 46 : 36)}</span>
           ${isCleared ? '<span class="map-node-check">✓</span>' : ''}
         `;
 
@@ -662,15 +1172,19 @@ export class RunUIController {
             ? `<div class="node-affixes-row">${node.eliteAffixes
                 .map((afId) => {
                   const af = getEliteAffixDef(afId);
-                  return `<span class="node-affix-chip" style="border-color:${af.color}" title="${af.name}：${af.desc}">${af.icon} ${af.name}</span>`;
+                  return `<span class="node-affix-chip" style="border-color:${af.color}" title="${af.name}：${af.desc}">${renderEliteAffixIconHtml(afId, 16)}<span>${af.name}</span></span>`;
                 })
                 .join('')}</div>`
             : '';
 
         const bossMechLine =
-          node.type === 'boss' && node.bossId === 'obsidian_tyrant'
-            ? `<div class="node-boss-mech-tag" title="4级熔岩魔堡初始带3层黑曜护盾（占领南北双符文祭坛削盾或强攻破盾），每22秒向驻军最多据点点名延迟陨石">🛡 3层黑曜护盾 · ☄ 22s陨石</div>`
-            : '';
+          node.type === 'boss' && node.bossId === 'frost_queen'
+            ? `<div class="node-boss-mech-tag" title="每20秒释放暴风雪冻结主干道6秒（我军减速55%，冰雪军团免疫）">❄ 20s暴风雪封道 · 绕道破冰</div>`
+            : node.type === 'boss' && node.bossId === 'void_lord'
+              ? `<div class="node-boss-mech-tag" title="每18秒开启虚空裂隙涌出突袭军，夺取南北双虚空锚点可关闭并反噬重创王座">🌀 18s虚空裂隙 · 双锚点反噬</div>`
+              : node.type === 'boss' && node.bossId === 'obsidian_tyrant'
+                ? `<div class="node-boss-mech-tag" title="4级熔岩魔堡初始带3层黑曜护盾（占领南北双符文祭坛削盾或强攻破盾），每22秒向驻军最多据点点名延迟陨石">🛡 3层黑曜护盾 · ☄ 22s陨石</div>`
+                : '';
 
         const affixTooltip =
           node.eliteAffixes && node.eliteAffixes.length > 0
@@ -805,7 +1319,7 @@ export class RunUIController {
 
     panel.innerHTML = `
       <div class="phase-header">
-        <div class="phase-icon">${isBoss ? '👑' : '🏆'}</div>
+        <div class="phase-icon${isBoss ? ' is-emblem-img' : ''}">${isBoss ? renderNodeTypeIconHtml('boss', 46) : '🏆'}</div>
         <div>
           <h2>${isBoss ? `第 ${run.act} 幕 Boss 凯旋 · 传说圣物与魔王密藏` : '战斗胜利 · 战后三选一'}</h2>
           <p>${
@@ -838,7 +1352,9 @@ export class RunUIController {
       const iconHtml =
         opt.kind === 'relic' && opt.relicId
           ? renderRelicSvg(opt.relicId, 38)
-          : `<span class="reward-icon">${opt.icon}</span>`;
+          : opt.kind === 'spell_upgrade' && opt.spellId
+            ? `<span class="reward-icon is-spell-img">${renderSpellIconHtml(opt.spellId, 42)}</span>`
+            : `<span class="reward-icon">${opt.icon}</span>`;
 
       btn.innerHTML = `
         <div class="reward-top">
@@ -870,7 +1386,7 @@ export class RunUIController {
 
     panel.innerHTML = `
       <div class="phase-header">
-        <div class="phase-icon">🔥</div>
+        <div class="phase-icon is-emblem-img">${renderNodeTypeIconHtml('camp', 44)}</div>
         <div>
           <h2>行军营地 · 战间整备</h2>
           <p>在篝火旁休整队伍，选择一项整备行动</p>
@@ -929,7 +1445,7 @@ export class RunUIController {
         spBtn.dataset.spellId = spId;
         spBtn.innerHTML = `
           <div class="camp-spell-row">
-            <strong>${def.icon} ${def.name}</strong>
+            <strong class="inline-spell-label">${renderSpellIconHtml(spId, 22)}<span>${def.name}</span></strong>
             <span class="camp-spell-lv">Lv.${curr} → Lv.${nextLv}</span>
           </div>
           <div class="camp-spell-diff">${spec.upgradeDiff}</div>
@@ -978,7 +1494,7 @@ export class RunUIController {
     panel.innerHTML = `
       <div class="phase-header shop-header">
         <div class="phase-header-left">
-          <div class="phase-icon">💰</div>
+          <div class="phase-icon is-emblem-img">${renderNodeTypeIconHtml('shop', 44)}</div>
           <div>
             <h2>哥布林商队</h2>
             <p>可采购稀有/普通圣物、升级法术或刷新货架，完成后点击离店继续进军</p>
@@ -1021,7 +1537,9 @@ export class RunUIController {
       const iconHtml =
         item.kind === 'relic' && item.relicId
           ? renderRelicSvg(item.relicId, 34)
-          : `<span class="shop-item-icon">${item.icon}</span>`;
+          : item.kind === 'spell_upgrade' && item.spellId
+            ? `<span class="shop-item-icon is-spell-img">${renderSpellIconHtml(item.spellId, 38)}</span>`
+            : `<span class="shop-item-icon">${item.icon}</span>`;
 
       card.innerHTML = `
         <div class="shop-item-top">
@@ -1142,6 +1660,7 @@ export class RunUIController {
   private renderSummaryView(run: RunState): void {
     const isVictory = run.outcome === 'victory';
     const diffName = DIFFICULTIES[run.difficulty].name;
+    const facDef = getFactionDef(run.faction ?? 'human');
     const displayDepth = computeDisplayDepth(run);
 
     const scroll = document.createElement('div');
@@ -1153,7 +1672,7 @@ export class RunUIController {
     const spellsHtml = run.equippedSpells
       .map((spId) => {
         const def = getSpellDef(spId);
-        return `<span>${def.icon} ${def.name} Lv.${getSpellLevel(run, spId)}</span>`;
+        return `<span class="inline-spell-label">${renderSpellIconHtml(spId, 20)}<span>${def.name} Lv.${getSpellLevel(run, spId)}</span></span>`;
       })
       .join('');
 
@@ -1173,8 +1692,8 @@ export class RunUIController {
       <p class="summary-subtitle">
         ${
           isVictory
-            ? `你率领人类圣殿连克 ${EXPEDITION_MAX_ACTS} 幕 ${EXPEDITION_MAX_ACTS * EXPEDITION_MAX_DEPTH} 层，斩落终局【${run.bossPreview.name}】（${diffName}AI）！`
-            : `远征之心已耗尽，止步于第 ${run.act}/${EXPEDITION_MAX_ACTS} 幕 · 第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层（${diffName}AI）。整顿军备再次向巅峰进发！`
+            ? `你率领【<span class="inline-emblem-label">${renderFactionIconHtml(facDef.id, 20)}<span>${facDef.name}</span></span>】连克 ${EXPEDITION_MAX_ACTS} 幕 ${EXPEDITION_MAX_ACTS * EXPEDITION_MAX_DEPTH} 层，斩落终局【${run.bossPreview.name}】（${diffName}AI · 已授予 <span class="inline-emblem-label">${renderCrownIconHtml(run.difficulty, 18)}<span>皇冠认证</span></span>）！`
+            : `远征之心已耗尽，【<span class="inline-emblem-label">${renderFactionIconHtml(facDef.id, 20)}<span>${facDef.name}</span></span>】止步于第 ${run.act}/${EXPEDITION_MAX_ACTS} 幕 · 第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层（${diffName}AI）。整顿军备再次向巅峰进发！`
         }
       </p>
       <div class="summary-stats-grid">

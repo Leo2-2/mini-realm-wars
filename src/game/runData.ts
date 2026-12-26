@@ -16,26 +16,26 @@ export const ACT_META: Record<
 > = {
   1: {
     name: '第一幕 · 翠林边境',
-    subtitle: '绿野试炼与初期构筑',
+    subtitle: '绿野试炼与永冬守关战',
     themeLabel: '翠绿草地',
-    bossMapId: 'twin_bridges',
+    bossMapId: 'eternal_winter_keep',
     boss: {
-      id: 'frost_vanguard',
-      name: '霜语前哨 · 第一幕守关战',
-      title: '霜语前哨 · 永冬先锋',
-      note: '第一幕幕底 Boss：通关后必出传说圣物三选一并回满远征之心（Phase 2C/3 升级为永冬要塞）',
+      id: 'frost_queen',
+      name: '霜语女王 · 永冬要塞',
+      title: '霜语女王 · 永冬要塞',
+      note: '机制型 Boss：每 20 秒释放暴风雪冻结随机主干道 6 秒（我军减速 -55%，冰雪军团免疫），善用侧翼近道与疾风/传送破局！',
     },
   },
   2: {
     name: '第二幕 · 烽火高地',
-    subtitle: '多线攻坚与三方乱斗',
+    subtitle: '多线攻坚与虚空裂隙决战',
     themeLabel: '黄金秋原',
-    bossMapId: 'three_crowns',
+    bossMapId: 'rift_throne',
     boss: {
-      id: 'rift_vanguard',
-      name: '裂隙前锋 · 第二幕守关战',
-      title: '裂隙前锋 · 三王逐鹿',
-      note: '第二幕幕底 Boss：三方混战高强守关，通关后再获传说圣物并回满远征之心（Phase 2C/3 升级为裂隙王座）',
+      id: 'void_lord',
+      name: '虚空领主 · 裂隙王座',
+      title: '虚空领主 · 裂隙王座',
+      note: '机制型 Boss：每 18 秒开启虚空裂隙涌出突袭部队；占领南北双虚空锚点可关闭裂隙并反噬重创裂隙王座！',
     },
   },
   3: {

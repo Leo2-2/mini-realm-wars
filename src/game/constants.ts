@@ -8,7 +8,7 @@ export const FIXED_DT = 1 / 60;
 
 // Column dispatch & individual soldier combat tuning
 export const SOLDIER_SPAWN_INTERVAL = 0.13; // ~15px spacing -> crisp continuous column ("一字长龙")
-export const MAX_ACTIVE_SOLDIERS = 340; // performance safety soft cap without losing queued troops
+export const MAX_ACTIVE_SOLDIERS = 500; // performance safety soft cap for Act 2/3 large multi-lane maps
 export const SIEGE_MAX_DEFENDERS = 3; // max simultaneous gate defenders retaliating per cycle
 export const SUPPLY_INTERVAL = 2.6; // seconds between persistent supply dispatches
 export const SUPPLY_MIN_RESERVE = 6; // keep minimum garrison on supply source

@@ -4,6 +4,7 @@ import {
   DifficultyId,
   EliteAffixId,
   EnemyBoostConfig,
+  FactionId,
   MapVariantConfig,
   RelicId,
   RelicRarity,
@@ -37,6 +38,7 @@ export interface ExpeditionNode {
   mapId: string;
   mapVariant?: MapVariantConfig;
   enemyPersonalities: AiPersonality[];
+  enemyFactions?: FactionId[];
   eliteAffixes?: EliteAffixId[];
   bossId?: BossId;
   title: string;
@@ -123,12 +125,14 @@ export interface PendingEventState {
 
 export interface BattleConfig {
   act: ExpeditionAct;
+  faction: FactionId;
   mapId: string;
   mapVariant?: MapVariantConfig;
   difficulty: DifficultyId;
   nodeType: 'battle' | 'elite' | 'boss';
   depth: number;
   enemyPersonalities?: AiPersonality[];
+  enemyFactions?: FactionId[];
   equippedSpells: SpellId[];
   spellLevels: Partial<Record<SpellId, SpellLevel>>;
   /** One-time pre-battle reinforcement added to player's first camp/node */
@@ -139,7 +143,7 @@ export interface BattleConfig {
   enemyBoost: EnemyBoostConfig;
   /** Phase 2C: Elite affixes active in this battle */
   eliteAffixes?: EliteAffixId[];
-  /** Phase 2C: Mechanized boss encounter identifier */
+  /** Phase 2C/3: Mechanized boss encounter identifier */
   bossId?: BossId;
 }
 
@@ -179,6 +183,7 @@ export interface BossPreviewInfo {
 export interface RunState {
   version: 2;
   runId: string;
+  faction: FactionId;
   difficulty: DifficultyId;
   act: ExpeditionAct; // 1..3
   maxActs: 3;

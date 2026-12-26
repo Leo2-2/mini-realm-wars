@@ -60,6 +60,16 @@ export function isValidEliteAffixId(v: unknown): v is EliteAffixId {
   return typeof v === 'string' && v in ELITE_AFFIX_DEFS;
 }
 
+export function getEliteAffixIconUrl(id: EliteAffixId): string {
+  return `/sprites/affixes/${id}.png`;
+}
+
+export function renderEliteAffixIconHtml(id: EliteAffixId, size = 18, extraClass = ''): string {
+  const def = getEliteAffixDef(id);
+  const cls = extraClass ? `emblem-sprite-icon affix-sprite-icon ${extraClass}` : 'emblem-sprite-icon affix-sprite-icon';
+  return `<img class="${cls}" src="${getEliteAffixIconUrl(id)}" width="${size}" height="${size}" alt="${def.name}" draggable="false" />`;
+}
+
 export function pickEliteAffixesForAct(act: ExpeditionAct): EliteAffixId[] {
   const count = act === 1 ? 1 : 2;
   const copy = [...ALL_ELITE_AFFIX_IDS];

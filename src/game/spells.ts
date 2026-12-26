@@ -1,5 +1,5 @@
 import { SpellLevel } from './runTypes';
-import { SpellId, SpellTargetMode, UniversalSpellId } from './types';
+import { FactionId, SignatureSpellId, SpellId, SpellTargetMode, UniversalSpellId } from './types';
 
 export interface SpellLevelSpec {
   level: SpellLevel;
@@ -23,6 +23,10 @@ export interface SpellLevelSpec {
   stunDuration?: number;
   shieldReduction?: number;
   nodeHealTroops?: number;
+  barrageDps?: number;
+  raiseRatio?: number;
+  raiseMin?: number;
+  raiseMax?: number;
 }
 
 export interface SpellDefinition {
@@ -31,6 +35,7 @@ export interface SpellDefinition {
   icon: string;
   color: string;
   isSignature: boolean;
+  factionId?: FactionId;
   targetMode: SpellTargetMode;
   roleTag: string;
   usageHint: string;
@@ -38,6 +43,20 @@ export interface SpellDefinition {
 }
 
 export const SIGNATURE_SPELL_ID: SpellId = 'holy_shield';
+
+export const SIGNATURE_SPELL_BY_FACTION: Record<FactionId, SignatureSpellId> = {
+  human: 'holy_shield',
+  elf: 'starfall_barrage',
+  orc: 'blood_fury',
+  undead: 'raise_dead',
+};
+
+export const SIGNATURE_SPELL_IDS: readonly SignatureSpellId[] = [
+  'holy_shield',
+  'starfall_barrage',
+  'blood_fury',
+  'raise_dead',
+];
 
 export const UNIVERSAL_SPELL_IDS: readonly UniversalSpellId[] = [
   'meteor',
@@ -50,7 +69,7 @@ export const UNIVERSAL_SPELL_IDS: readonly UniversalSpellId[] = [
   'holy_heal',
 ];
 
-export const ALL_SPELL_IDS: readonly SpellId[] = [SIGNATURE_SPELL_ID, ...UNIVERSAL_SPELL_IDS];
+export const ALL_SPELL_IDS: readonly SpellId[] = [...SIGNATURE_SPELL_IDS, ...UNIVERSAL_SPELL_IDS];
 
 export const SPELL_DEFINITIONS: Record<SpellId, SpellDefinition> = {
   holy_shield: {
@@ -59,6 +78,7 @@ export const SPELL_DEFINITIONS: Record<SpellId, SpellDefinition> = {
     icon: '🛡',
     color: '#ffd24d',
     isSignature: true,
+    factionId: 'human',
     targetMode: 'friendly_node',
     roleTag: '人族招牌技 · 守城征兵',
     usageHint: '点击任意己方据点释放',
@@ -89,6 +109,132 @@ export const SPELL_DEFINITIONS: Record<SpellId, SpellDefinition> = {
         recruitCount: 14,
         shortDesc: '己方据点8秒无敌 + 征召14兵',
         upgradeDiff: '冷却 25s→22s · 无敌 7s→8s · 征召 +11→+14兵',
+      },
+    },
+  },
+  starfall_barrage: {
+    id: 'starfall_barrage',
+    name: '星陨箭雨',
+    icon: '🌠',
+    color: '#4cf0a1',
+    isSignature: true,
+    factionId: 'elf',
+    targetMode: 'any_point',
+    roleTag: '精灵招牌技 · 持续箭雨',
+    usageHint: '点击敌军行军集群或交战路段持续降下星陨箭雨',
+    levels: {
+      1: {
+        level: 1,
+        baseCooldown: 22,
+        radius: 115,
+        duration: 4.0,
+        barrageDps: 18,
+        shortDesc: '指定圆域4s降下穿透星陨箭雨(72总伤)',
+        upgradeDiff: '基础形态：22s 冷却 · 半径115 · 持续4s · 18/秒穿透箭伤',
+      },
+      2: {
+        level: 2,
+        baseCooldown: 19,
+        radius: 128,
+        duration: 4.5,
+        barrageDps: 23,
+        shortDesc: '大圆域4.5s持续降下星陨箭雨(104总伤)',
+        upgradeDiff: '冷却 22s→19s · 半径 115→128 · 持续 4→4.5s · 伤 18→23/s',
+      },
+      3: {
+        level: 3,
+        baseCooldown: 16,
+        radius: 142,
+        duration: 5.0,
+        barrageDps: 29,
+        shortDesc: '超大圆域5s狂风暴雨般穿透星陨(145总伤)',
+        upgradeDiff: '冷却 19s→16s · 半径 128→142 · 持续 4.5→5s · 伤 23→29/s',
+      },
+    },
+  },
+  blood_fury: {
+    id: 'blood_fury',
+    name: '血怒战吼',
+    icon: '🔥',
+    color: '#ff5d3b',
+    isSignature: true,
+    factionId: 'orc',
+    targetMode: 'instant',
+    roleTag: '兽人招牌技 · 全军狂暴',
+    usageHint: '点击按钮立即释放（全军移速与攻击暴涨）',
+    levels: {
+      1: {
+        level: 1,
+        baseCooldown: 25,
+        radius: 0,
+        duration: 6.0,
+        speedBonus: 0.3,
+        attackBonus: 0.35,
+        shortDesc: '瞬发：6s全军移速+30%、攻击+35%',
+        upgradeDiff: '基础形态：25s 冷却 · 持续6s · 移速+30% / 攻+35%',
+      },
+      2: {
+        level: 2,
+        baseCooldown: 22,
+        radius: 0,
+        duration: 7.5,
+        speedBonus: 0.35,
+        attackBonus: 0.45,
+        shortDesc: '瞬发：7.5s全军移速+35%、攻击+45%',
+        upgradeDiff: '冷却 25s→22s · 持续 6→7.5s · 移速+35% / 攻+45%',
+      },
+      3: {
+        level: 3,
+        baseCooldown: 19,
+        radius: 0,
+        duration: 9.0,
+        speedBonus: 0.4,
+        attackBonus: 0.55,
+        shortDesc: '瞬发：9s全军移速+40%、攻击+55%',
+        upgradeDiff: '冷却 22s→19s · 持续 7.5→9s · 移速+40% / 攻+55%',
+      },
+    },
+  },
+  raise_dead: {
+    id: 'raise_dead',
+    name: '亡者复苏',
+    icon: '☠',
+    color: '#b57cff',
+    isSignature: true,
+    factionId: 'undead',
+    targetMode: 'any_point',
+    roleTag: '亡灵招牌技 · 战场召骸',
+    usageHint: '点击近期交战的道路或城门区域，就地召起大军骷髅兵',
+    levels: {
+      1: {
+        level: 1,
+        baseCooldown: 30,
+        radius: 138,
+        raiseRatio: 0.6,
+        raiseMin: 6,
+        raiseMax: 22,
+        shortDesc: '召起近期阵亡60%(最少6最多22)骷髅兵',
+        upgradeDiff: '基础形态：30s 冷却 · 半径138 · 召骸 6~22 名骷髅兵',
+      },
+      2: {
+        level: 2,
+        baseCooldown: 26,
+        radius: 152,
+        raiseRatio: 0.7,
+        raiseMin: 8,
+        raiseMax: 28,
+        shortDesc: '召起近期阵亡70%(最少8最多28)骷髅兵',
+        upgradeDiff: '冷却 30s→26s · 半径 138→152 · 召骸 8~28 名骷髅兵',
+      },
+      3: {
+        level: 3,
+        baseCooldown: 22,
+        radius: 168,
+        raiseRatio: 0.8,
+        raiseMin: 10,
+        raiseMax: 34,
+        shortDesc: '召起近期阵亡80%(最少10最多34)骷髅大军',
+        upgradeDiff: '冷却 26s→22s · 半径 152→168 · 召骸 10~34 名骷髅兵',
       },
     },
   },
@@ -425,4 +571,14 @@ export function getSpellSpec(id: SpellId, level: SpellLevel): SpellLevelSpec {
 
 export function isValidSpellId(v: unknown): v is SpellId {
   return typeof v === 'string' && v in SPELL_DEFINITIONS;
+}
+
+export function getSpellIconUrl(id: SpellId): string {
+  return `/sprites/spells/${id}.png`;
+}
+
+export function renderSpellIconHtml(id: SpellId, size = 24, extraClass = ''): string {
+  const def = SPELL_DEFINITIONS[id];
+  const cls = extraClass ? `spell-sprite-icon ${extraClass}` : 'spell-sprite-icon';
+  return `<img class="${cls}" src="${getSpellIconUrl(id)}" width="${size}" height="${size}" alt="${def.name}" draggable="false" />`;
 }

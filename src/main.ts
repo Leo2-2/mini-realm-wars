@@ -1,42 +1,52 @@
 import './style.css';
-import { getEliteAffixDef } from './game/affixes';
+import { getEliteAffixDef, renderEliteAffixIconHtml } from './game/affixes';
 import { AiCommander } from './game/ai';
 import { sound } from './game/audio';
-import { DIFFICULTIES, FIXED_DT, NODE_CONFIG, TEAM_COLORS, UNIT_STATS_BY_TEAM } from './game/constants';
-import { DevToolsUI } from './game/devUI';
+import { DIFFICULTIES, FIXED_DT, NODE_CONFIG } from './game/constants';
 import { GameEngine } from './game/engine';
 import {
   buildBattleConfig,
   buyShopItem,
   claimReward,
-  clearActiveRun,
+  clearSaveSlot,
   completeBattleVictory,
-  devGrantRelic,
-  devJumpToNodeType,
-  devModifyRun,
-  devStartCustomBattle,
-  devSwitchAct,
   enterNode,
   finishEvent,
   handleBattleDefeat,
   leaveShop,
   loadActiveRun,
+  loadAllSaveSlots,
+  loadDifficultyPref,
+  loadSaveSlot,
   pickStarterSpell,
   rerollShop,
   resolveCamp,
   resolveEvent,
+  saveDifficultyPref,
+  SaveSlotIndex,
+  setActiveSaveSlot,
   startNewRun,
 } from './game/expedition';
+import { GateTransitionController } from './game/gateTransition';
+import { getFactionDef, getTeamVisualForFaction, renderFactionIconHtml } from './game/factions';
 import { InputController } from './game/input';
 import { MAPS } from './game/maps';
+import {
+  isFactionUnlocked,
+  loadMetaSave,
+  MetaSaveState,
+  recordBattleVictoryMeta,
+  recordDiscoveries,
+  recordRunCompletionMeta,
+} from './game/meta';
 import { getRelicDef, RELIC_RARITY_META, renderRelicSvg } from './game/relics';
 import { GameRenderer } from './game/renderer';
 import { EXPEDITION_MAX_ACTS, EXPEDITION_MAX_DEPTH } from './game/runData';
 import { RunState } from './game/runTypes';
-import { RunUIController } from './game/runUI';
-import { getSpellDef, SIGNATURE_SPELL_ID } from './game/spells';
+import { RunUIController, TitleScreenView } from './game/runUI';
+import { getSpellDef, renderSpellIconHtml, SIGNATURE_SPELL_BY_FACTION } from './game/spells';
 import { sprites } from './game/sprites';
-import { DifficultyId, EliteAffixId, NodeState, RelicId } from './game/types';
+import { DifficultyId, EliteAffixId, FactionId, NodeState, RelicId, UniversalSpellId } from './game/types';
 
 // DOM refs
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -71,7 +81,6 @@ const toastEl = document.getElementById('toast') as HTMLElement;
 const spellsDock = document.getElementById('spells-dock') as HTMLElement;
 
 const runShell = document.getElementById('run-shell') as HTMLElement;
-const devToolsRoot = document.getElementById('dev-tools-root') as HTMLElement;
 
 const battlePauseModal = document.getElementById('battle-pause-modal') as HTMLElement;
 const pauseModalMetaEl = document.getElementById('pause-modal-meta') as HTMLElement;
@@ -91,12 +100,19 @@ const btnResultRetry = document.getElementById('btn-result-retry') as HTMLButton
 // App State
 type ActiveView = 'title' | 'run' | 'battle';
 
+let metaSave: MetaSaveState = loadMetaSave();
+let saveSlots: [RunState | null, RunState | null, RunState | null] = loadAllSaveSlots();
 let activeRun: RunState | null = loadActiveRun();
-let selectedDifficulty: DifficultyId = activeRun?.difficulty ?? 'standard';
+let selectedDifficulty: DifficultyId = loadDifficultyPref();
+let selectedFaction: FactionId =
+  activeRun?.faction && isFactionUnlocked(metaSave, activeRun.faction)
+    ? activeRun.faction
+    : 'human';
 let activeView: ActiveView = 'title';
 let resultShown = false;
 let toastTimer = 0;
 
+const gate = new GateTransitionController(document.body);
 const engine = new GameEngine(MAPS[0]);
 let aiCommanders: AiCommander[] = [];
 const renderer = new GameRenderer(canvas);
@@ -128,7 +144,7 @@ function renderBattleAffixBar(affixIds: readonly EliteAffixId[]): void {
     btn.className = 'battle-affix-pill';
     btn.style.borderColor = def.color;
     btn.title = `精英词条【${def.name}】：${def.desc}`;
-    btn.textContent = `${def.icon} ${def.name}`;
+    btn.innerHTML = `${renderEliteAffixIconHtml(afId, 18)}<span>${def.name}</span>`;
     btn.addEventListener('click', () => {
       showToast(`精英词条【${def.name}】：${def.desc}`);
     });
@@ -137,7 +153,7 @@ function renderBattleAffixBar(affixIds: readonly EliteAffixId[]): void {
 }
 
 function syncBossHudBanner(): void {
-  if (engine.bossId !== 'obsidian_tyrant') {
+  if (!engine.bossId) {
     bossHudBannerEl.classList.add('hidden');
     return;
   }
@@ -147,6 +163,63 @@ function syncBossHudBanner(): void {
     return;
   }
   bossHudBannerEl.classList.remove('hidden');
+
+  if (engine.bossId === 'frost_queen') {
+    if (bossCore.team === 'player') {
+      bossHudBannerEl.className = 'boss-hud-banner is-broken';
+      bossHudBannerEl.innerHTML = `
+        <span class="boss-hud-title">❄ 永冬要塞已攻破</span>
+        <span class="boss-hud-sep">·</span>
+        <span>暴风雪已消散，清剿残敌即可进入第二幕！</span>
+      `;
+      return;
+    }
+    const warning = engine.pendingSpells.find((p) => p.spellId === 'boss_blizzard');
+    const frozenCount = engine.frozenRoads.length;
+    const statusText = warning
+      ? `❄ 暴风雪降临 ${warning.delay.toFixed(1)}s!`
+      : frozenCount > 0
+        ? `❄ ${frozenCount} 条道路冰封中（残余 ${Math.ceil(engine.frozenRoads[0].remaining)}s）`
+        : `❄ 下次暴风雪 ${Math.max(1, Math.ceil(engine.bossBlizzardTimer))}s`;
+    bossHudBannerEl.className = `boss-hud-banner is-frost${warning ? ' is-warning' : ''}`;
+    bossHudBannerEl.innerHTML = `
+      <span class="boss-hud-title">❄ 霜语女王 · 永冬要塞</span>
+      <span class="boss-hud-sep">|</span>
+      <span>绕后近道与疾风可破冰</span>
+      <span class="boss-hud-sep">|</span>
+      <span class="boss-hud-meteor">${statusText}</span>
+    `;
+    return;
+  }
+
+  if (engine.bossId === 'void_lord') {
+    if (bossCore.team === 'player') {
+      bossHudBannerEl.className = 'boss-hud-banner is-broken';
+      bossHudBannerEl.innerHTML = `
+        <span class="boss-hud-title">🌀 裂隙王座已攻破</span>
+        <span class="boss-hud-sep">·</span>
+        <span>虚空裂隙永久关闭，清剿残敌即可进入第三幕！</span>
+      `;
+      return;
+    }
+    const anchors = engine.nodes.filter((n) => n.isBossAnchor);
+    const held = anchors.filter((n) => n.team === 'player').length;
+    const activeRift = engine.voidRifts[0];
+    const riftText = activeRift
+      ? `🌀 裂隙充能 ${activeRift.chargeRemaining.toFixed(1)}s (${activeRift.spawnCount}兵)!`
+      : held >= 2
+        ? `⚡ 双锚点压制 · ${Math.max(1, Math.ceil(engine.bossRiftTimer))}s后反噬`
+        : `🌀 下次裂隙 ${Math.max(1, Math.ceil(engine.bossRiftTimer))}s`;
+    bossHudBannerEl.className = `boss-hud-banner is-void${activeRift ? ' is-warning' : ''}`;
+    bossHudBannerEl.innerHTML = `
+      <span class="boss-hud-title">🌀 虚空领主 · 裂隙王座</span>
+      <span class="boss-hud-sep">|</span>
+      <span>虚空锚点 <strong>${held}/${anchors.length}</strong>${held >= 2 ? ' (共鸣反噬)' : held === 1 ? ' (涌兵减半)' : ''}</span>
+      <span class="boss-hud-sep">|</span>
+      <span class="boss-hud-meteor">${riftText}</span>
+    `;
+    return;
+  }
 
   if (bossCore.team === 'player') {
     bossHudBannerEl.className = 'boss-hud-banner is-broken';
@@ -204,8 +277,8 @@ function renderInspector(node: NodeState | null): void {
     return;
   }
   const cfg = NODE_CONFIG[node.type];
-  const tc = TEAM_COLORS[node.team];
-  const u = UNIT_STATS_BY_TEAM[node.team];
+  const tc = getTeamVisualForFaction(node.team, engine.playerFaction, engine.enemyFactions);
+  const u = engine.getUnitStats(node.team);
   const actualHp = Math.round(engine.getUnitMaxHp(node.team));
   const actualAtk = Number(engine.getUnitAttack(node.team).toFixed(1));
   const prod = cfg.prodRates[node.level - 1] * engine.getTeamProdMult(node.team);
@@ -222,28 +295,44 @@ function renderInspector(node: NodeState | null): void {
       : '';
   const towerNote =
     node.type === 'tower'
-      ? `射程 ${Math.round(engine.getTowerRange(node))} · 射速 ${cfg.towerFireRate![node.level - 1]}/秒 · 单箭 ${cfg.towerDamage![node.level - 1]} 伤`
+      ? `射程 ${Math.round(engine.getTowerRange(node))} · 射速 ${(cfg.towerFireRate![node.level - 1] * (node.team === 'player' ? engine.getPlayerFactionDef().towerFireRateMult : 1)).toFixed(2)}/秒 · 单箭 ${cfg.towerDamage![node.level - 1]} 伤`
       : '';
 
+  const bossCoreTitle =
+    engine.bossId === 'frost_queen'
+      ? '❄ 永冬要塞 Lv.3'
+      : engine.bossId === 'void_lord'
+        ? '🌀 裂隙王座 Lv.3'
+        : '👑 熔岩魔堡 Lv.4';
+  const bossCoreDesc =
+    engine.bossId === 'frost_queen'
+      ? '霜语女王核心要塞：每 20 秒释放暴风雪冻结主干道 6 秒（冰雪军团免疫减速）。'
+      : engine.bossId === 'void_lord'
+        ? '虚空领主核心王座：每 18 秒开启虚空裂隙涌出突袭兵；占领南北双锚点可关闭并反噬重创王座！'
+        : '黑曜暴君核心魔堡：产兵极快且附带 3 层黑曜护盾，每 22 秒向驻军最多据点点名延迟陨石。';
+  const bossCoreProdBase =
+    engine.bossId === 'frost_queen' ? 1.45 : engine.bossId === 'void_lord' ? 1.6 : 1.85;
   const bossCoreNote =
-    node.isBossCore && node.team !== 'player'
+    node.isBossCore && node.team !== 'player' && engine.bossId === 'obsidian_tyrant'
       ? `Lv.4 熔岩魔堡 · 剩余黑曜护盾 ${node.bossShieldLayers ?? 0}/${node.bossMaxShieldLayers ?? 3} 层（减伤 ${Math.round((node.bossShieldLayers ?? 0) * 25)}%），占领南北双符文祭坛可削盾或强攻破盾`
       : '';
   const bossSealNote = node.isBossSealAltar
     ? node.bossSealClaimed
       ? '⚡ 符文削盾祭坛（已触发削盾；同时占领南北双坛可彻底粉碎剩余黑曜护盾）'
       : '⚡ 符文削盾祭坛：首次占领立刻击碎 1 层黑曜护盾，双坛同占彻底粉碎全部护盾！'
-    : '';
+    : node.isBossAnchor
+      ? '🌀 虚空锚点：单占 1 座使裂隙涌兵减半，同时占领南北双锚点将关闭裂隙并反噬重创裂隙王座！'
+      : '';
 
   nodeInspector.innerHTML = `
     <div class="insp-title">
-      <span>${node.isBossCore ? '👑 熔岩魔堡 Lv.4' : `${cfg.label}${node.type !== 'altar' ? ` Lv.${node.level}` : ''}`}</span>
+      <span>${node.isBossCore ? bossCoreTitle : `${cfg.label}${node.type !== 'altar' ? ` Lv.${node.level}` : ''}`}</span>
       <span style="color:${tc.primary};font-size:12px;">● ${tc.name}</span>
     </div>
-    <div>${node.isBossCore ? '黑曜暴君核心魔堡：产兵极快且附带 3 层黑曜护盾，每 22 秒向驻军最多据点点名延迟陨石。' : cfg.shortDesc}</div>
+    <div>${node.isBossCore ? bossCoreDesc : cfg.shortDesc}</div>
     <div class="insp-grid">
       <div class="insp-item">驻军：<strong>${engine.getNodeDisplayTroops(node)} / ${cap}</strong></div>
-      <div class="insp-item">产兵：<strong>${node.isBossCore && node.team !== 'player' ? `${(1.85 * engine.getTeamProdMult(node.team)).toFixed(1)}/秒` : cfg.prodRates[node.level - 1] > 0 ? `${prod.toFixed(1)}/秒` : '不产兵'}</strong></div>
+      <div class="insp-item">产兵：<strong>${node.isBossCore && node.team !== 'player' ? `${(bossCoreProdBase * engine.getTeamProdMult(node.team)).toFixed(1)}/秒` : cfg.prodRates[node.level - 1] > 0 ? `${prod.toFixed(1)}/秒` : '不产兵'}</strong></div>
       <div class="insp-item">防御倍率：<strong>${def.toFixed(2)}x</strong></div>
       <div class="insp-item">升级消耗：<strong>${upCost > 0 ? `${upCost} 兵` : '已满级'}</strong></div>
     </div>
@@ -322,7 +411,7 @@ function syncSpellsDock(): void {
       btn.className = 'spell-btn';
       btn.dataset.spellId = sp.id;
       btn.innerHTML = `
-        <div class="spell-icon" style="background:${sp.color}33">${sp.icon}</div>
+        <div class="spell-icon" style="background:${sp.color}33">${renderSpellIconHtml(sp.id, 30, 'spell-dock-img')}</div>
         <div class="spell-meta">
           <div class="spell-name">${sp.name} <span class="spell-lv-badge">Lv.${sp.level}</span><span class="spell-emp-tag hidden">✦强化</span> <span class="spell-key">${idx + 1}</span></div>
           <div class="spell-sub">${sp.shortDesc}</div>
@@ -397,7 +486,7 @@ function syncRunHudPill(run: RunState): void {
   hudGoldEl.textContent = `💰 ${run.gold}`;
 }
 
-function showTitleView(): void {
+function showTitleView(screenOverride?: TitleScreenView): void {
   activeView = 'title';
   engine.paused = true;
   battlePauseModal.classList.add('hidden');
@@ -405,8 +494,12 @@ function showTitleView(): void {
   battleRelicsBarEl.classList.add('hidden');
   bossHudBannerEl.classList.add('hidden');
   affixBarEl.classList.add('hidden');
+  saveSlots = loadAllSaveSlots();
   activeRun = loadActiveRun();
-  runUI.renderTitle(activeRun, selectedDifficulty);
+  if (!isFactionUnlocked(metaSave, selectedFaction)) {
+    selectedFaction = 'human';
+  }
+  runUI.renderTitle(saveSlots, selectedDifficulty, selectedFaction, metaSave, screenOverride);
   runUI.show();
 }
 
@@ -464,11 +557,25 @@ function startBattleForCurrentNode(): void {
   runUI.hide();
 
   const diffName = DIFFICULTIES[activeRun.difficulty].name;
+  const facDef = getFactionDef(activeRun.faction ?? 'human');
   syncRunHudPill(activeRun);
-  mapLabelEl.textContent = `第 ${activeRun.act}/${EXPEDITION_MAX_ACTS} 幕 ${node.depth}F · ${node.title} · ${diffName}AI`;
+  mapLabelEl.innerHTML = `${renderFactionIconHtml(facDef.id, 18)}<span>第 ${activeRun.act}/${EXPEDITION_MAX_ACTS} 幕 ${node.depth}F · ${node.title} · ${diffName}AI</span>`;
   statEnemy2Wrap.classList.toggle('hidden', engine.map.enemies.length < 2);
   altarPillEl.classList.add('hidden');
   hastePillEl.classList.add('hidden');
+
+  const pDot = document.querySelector('#top-bar .dot.blue') as HTMLElement | null;
+  const eDot = document.querySelector('#top-bar .dot.red') as HTMLElement | null;
+  const e2Dot = document.querySelector('#top-bar .dot.orange') as HTMLElement | null;
+  if (pDot) {
+    pDot.style.background = getTeamVisualForFaction('player', engine.playerFaction, engine.enemyFactions).primary;
+  }
+  if (eDot) {
+    eDot.style.background = getTeamVisualForFaction('enemy1', engine.playerFaction, engine.enemyFactions).primary;
+  }
+  if (e2Dot) {
+    e2Dot.style.background = getTeamVisualForFaction('enemy2', engine.playerFaction, engine.enemyFactions).primary;
+  }
 
   if (battleCfg.enemyBoost.label) {
     enemyBoostPillEl.classList.remove('hidden');
@@ -496,9 +603,13 @@ function startBattleForCurrentNode(): void {
       ? ` · 词条：${battleCfg.eliteAffixes.map((id) => getEliteAffixDef(id).name).join(' / ')}`
       : '';
   showToast(
-    battleCfg.bossId === 'obsidian_tyrant'
-      ? '👑 终局决战【黑曜暴君 · 熔岩魔堡】：夺取南北双符文祭坛削盾，留意 22 秒暴君陨石！'
-      : `第 ${activeRun.act}/${EXPEDITION_MAX_ACTS} 幕 ${node.depth}F · ${node.title}${affixIntro}${battleCfg.enemyBoost.label ? `（☠ ${battleCfg.enemyBoost.label}）` : ''}`
+    battleCfg.bossId === 'frost_queen'
+      ? '❄ 第一幕 Boss【霜语女王 · 永冬要塞】：留意每 20 秒暴风雪封道，善用绕后近道与疾风突破！'
+      : battleCfg.bossId === 'void_lord'
+        ? '🌀 第二幕 Boss【虚空领主 · 裂隙王座】：抢占南北双虚空锚点可关闭裂隙并反噬重创王座！'
+        : battleCfg.bossId === 'obsidian_tyrant'
+          ? '👑 终局决战【黑曜暴君 · 熔岩魔堡】：夺取南北双符文祭坛削盾，留意 22 秒暴君陨石！'
+          : `第 ${activeRun.act}/${EXPEDITION_MAX_ACTS} 幕 ${node.depth}F · ${node.title}${affixIntro}${battleCfg.enemyBoost.label ? `（☠ ${battleCfg.enemyBoost.label}）` : ''}`
   );
 }
 
@@ -538,67 +649,123 @@ function togglePause(): void {
   syncPauseUI();
 }
 
+function showMetaNotices(notices: string[]): void {
+  if (notices.length > 0) {
+    showToast(notices.join(' · '));
+  }
+}
+
 const runUI = new RunUIController(runShell, {
   onSelectDifficulty: (diff) => {
     selectedDifficulty = diff;
-    runUI.renderTitle(activeRun, selectedDifficulty);
+    saveDifficultyPref(diff);
+    runUI.renderTitle(saveSlots, selectedDifficulty, selectedFaction, metaSave);
   },
-  onStartNewRun: (diff) => {
+  onSelectFaction: (faction) => {
+    if (!isFactionUnlocked(metaSave, faction)) return;
+    selectedFaction = faction;
+    runUI.renderTitle(saveSlots, selectedDifficulty, selectedFaction, metaSave);
+  },
+  onToggleMute: () => {
+    sound.muted = !sound.muted;
+    btnMute.textContent = sound.muted ? '🔇' : '🔊';
+    return sound.muted;
+  },
+  getMuted: () => sound.muted,
+  onGateTransition: (swap) => {
+    sound.unlock();
+    gate.run(swap);
+  },
+  onStartNewRunInSlot: (slot: SaveSlotIndex, diff, faction) => {
     sound.unlock();
     selectedDifficulty = diff;
-    activeRun = startNewRun(diff);
-    showRunView();
+    saveDifficultyPref(diff);
+    selectedFaction = faction;
+    setActiveSaveSlot(slot);
+    activeRun = startNewRun(diff, faction);
+    saveSlots = loadAllSaveSlots();
+    const disc = recordDiscoveries(metaSave, activeRun.relics, activeRun.equippedSpells);
+    metaSave = disc.meta;
+    gate.run(() => {
+      showRunView();
+      showMetaNotices(disc.notices);
+    });
   },
-  onContinueRun: () => {
+  onContinueSaveSlot: (slot: SaveSlotIndex) => {
     sound.unlock();
-    activeRun = loadActiveRun() ?? activeRun;
+    setActiveSaveSlot(slot);
+    activeRun = loadSaveSlot(slot);
     if (!activeRun) {
-      showTitleView();
+      showTitleView('saves');
       return;
     }
     selectedDifficulty = activeRun.difficulty;
-    if (activeRun.phase === 'battle') {
-      startBattleForCurrentNode();
-    } else {
-      showRunView();
-    }
+    selectedFaction = activeRun.faction ?? 'human';
+    gate.run(() => {
+      if (activeRun && activeRun.phase === 'battle') {
+        startBattleForCurrentNode();
+      } else {
+        showRunView();
+      }
+    });
   },
-  onAbandonRun: () => {
-    clearActiveRun();
-    activeRun = null;
-    showTitleView();
+  onDeleteSaveSlot: (slot: SaveSlotIndex) => {
+    clearSaveSlot(slot);
+    saveSlots = loadAllSaveSlots();
+    activeRun = loadActiveRun();
+    runUI.renderTitle(saveSlots, selectedDifficulty, selectedFaction, metaSave);
   },
   onReturnTitle: () => {
-    showTitleView();
+    sound.unlock();
+    gate.run(() => {
+      showTitleView('menu');
+    });
   },
   onPickStarterSpell: (spellId) => {
     if (!activeRun) return;
     activeRun = pickStarterSpell(activeRun, spellId);
-    showRunView();
+    const disc = recordDiscoveries(metaSave, activeRun.relics, activeRun.equippedSpells);
+    metaSave = disc.meta;
+    gate.run(() => {
+      showRunView();
+      showMetaNotices(disc.notices);
+    });
   },
   onEnterNode: (nodeId) => {
     if (!activeRun) return;
     activeRun = enterNode(activeRun, nodeId, runUI.devUnlockAllNodes);
-    if (activeRun.phase === 'battle') {
-      startBattleForCurrentNode();
-    } else {
-      showRunView();
-    }
+    gate.run(() => {
+      if (activeRun && activeRun.phase === 'battle') {
+        startBattleForCurrentNode();
+      } else {
+        showRunView();
+      }
+    });
   },
   onClaimReward: (rewardId) => {
     if (!activeRun) return;
     activeRun = claimReward(activeRun, rewardId);
-    showRunView();
+    const disc = recordDiscoveries(metaSave, activeRun.relics, activeRun.equippedSpells);
+    metaSave = disc.meta;
+    gate.run(() => {
+      showRunView();
+      showMetaNotices(disc.notices);
+    });
   },
   onResolveCamp: (action, spellId) => {
     if (!activeRun) return;
     activeRun = resolveCamp(activeRun, action, spellId);
-    showRunView();
+    gate.run(() => {
+      showRunView();
+    });
   },
   onBuyShopItem: (itemId) => {
     if (!activeRun) return;
     const res = buyShopItem(activeRun, itemId);
     activeRun = res.run;
+    const disc = recordDiscoveries(metaSave, activeRun.relics, activeRun.equippedSpells);
+    metaSave = disc.meta;
+    showMetaNotices(disc.notices);
     showRunView(res.msg);
   },
   onRerollShop: () => {
@@ -610,21 +777,31 @@ const runUI = new RunUIController(runShell, {
   onLeaveShop: () => {
     if (!activeRun) return;
     activeRun = leaveShop(activeRun);
-    showRunView();
+    gate.run(() => {
+      showRunView();
+    });
   },
   onSelectEventChoice: (choiceId) => {
     if (!activeRun) return;
     activeRun = resolveEvent(activeRun, choiceId);
+    const disc = recordDiscoveries(metaSave, activeRun.relics, activeRun.equippedSpells);
+    metaSave = disc.meta;
+    showMetaNotices(disc.notices);
     showRunView();
   },
   onFinishEvent: () => {
     if (!activeRun) return;
     activeRun = finishEvent(activeRun);
-    showRunView();
+    gate.run(() => {
+      showRunView();
+    });
   },
   onFinishSummary: () => {
     activeRun = null;
-    showTitleView();
+    saveSlots = loadAllSaveSlots();
+    gate.run(() => {
+      showTitleView('menu');
+    });
   },
 });
 
@@ -658,12 +835,29 @@ btnPauseSurrender.addEventListener('click', () => {
   syncRunHudPill(activeRun);
 
   if (activeRun.hearts > 0) {
-    startBattleForCurrentNode();
-    showToast(
-      `已投降撤退，扣除 1 颗远征之心（剩余 ♥ ${activeRun.hearts}/${activeRun.maxHearts}），重新布阵！`
-    );
+    const heartsLeft = activeRun.hearts;
+    const maxHearts = activeRun.maxHearts;
+    gate.run(() => {
+      startBattleForCurrentNode();
+      showToast(
+        `已投降撤退，扣除 1 颗远征之心（剩余 ♥ ${heartsLeft}/${maxHearts}），重新布阵！`
+      );
+    });
   } else {
-    showRunView();
+    const doneMeta = recordRunCompletionMeta(metaSave, {
+      faction: activeRun.faction ?? 'human',
+      difficulty: activeRun.difficulty,
+      won: false,
+      hearts: 0,
+      maxHearts: activeRun.maxHearts,
+      relicIds: activeRun.relics,
+      spellIds: activeRun.equippedSpells,
+    });
+    metaSave = doneMeta.meta;
+    gate.run(() => {
+      showRunView();
+      showMetaNotices(doneMeta.notices);
+    });
   }
 });
 
@@ -671,7 +865,9 @@ btnPauseTitle.addEventListener('click', () => {
   battlePauseModal.classList.add('hidden');
   engine.paused = true;
   syncPauseUI();
-  showTitleView();
+  gate.run(() => {
+    showTitleView('menu');
+  });
 });
 
 btnSpeed.addEventListener('click', () => {
@@ -689,12 +885,16 @@ btnMute.addEventListener('click', () => {
 
 btnResultRetry.addEventListener('click', () => {
   resultModal.classList.add('hidden');
-  startBattleForCurrentNode();
+  gate.run(() => {
+    startBattleForCurrentNode();
+  });
 });
 
 btnResultMenu.addEventListener('click', () => {
   resultModal.classList.add('hidden');
-  showTitleView();
+  gate.run(() => {
+    showTitleView('menu');
+  });
 });
 
 // Keyboard conveniences strictly gated on activeView === 'battle'
@@ -824,8 +1024,32 @@ function tick(now: number): void {
         accumulator = 0;
         if (engine.result.outcome === 'victory') {
           if (activeRun) {
+            const battleMeta = recordBattleVictoryMeta(
+              metaSave,
+              engine.result.stats,
+              activeRun.relics,
+              activeRun.equippedSpells
+            );
+            metaSave = battleMeta.meta;
             activeRun = completeBattleVictory(activeRun, engine.result.stats);
-            showRunView();
+            const allNotices = [...battleMeta.notices];
+            if (activeRun.phase === 'summary' && activeRun.outcome === 'victory') {
+              const runMeta = recordRunCompletionMeta(metaSave, {
+                faction: activeRun.faction ?? 'human',
+                difficulty: activeRun.difficulty,
+                won: true,
+                hearts: activeRun.hearts,
+                maxHearts: activeRun.maxHearts,
+                relicIds: activeRun.relics,
+                spellIds: activeRun.equippedSpells,
+              });
+              metaSave = runMeta.meta;
+              allNotices.push(...runMeta.notices);
+            }
+            gate.run(() => {
+              showRunView();
+              showMetaNotices(allNotices);
+            });
           }
         } else {
           if (activeRun) {
@@ -834,7 +1058,20 @@ function tick(now: number): void {
             if (activeRun.hearts > 0) {
               showDefeatRetryModal(activeRun);
             } else {
-              showRunView();
+              const runMeta = recordRunCompletionMeta(metaSave, {
+                faction: activeRun.faction ?? 'human',
+                difficulty: activeRun.difficulty,
+                won: false,
+                hearts: 0,
+                maxHearts: activeRun.maxHearts,
+                relicIds: activeRun.relics,
+                spellIds: activeRun.equippedSpells,
+              });
+              metaSave = runMeta.meta;
+              gate.run(() => {
+                showRunView();
+                showMetaNotices(runMeta.notices);
+              });
             }
           }
         }
@@ -845,164 +1082,232 @@ function tick(now: number): void {
   requestAnimationFrame(tick);
 }
 
-// Developer QA / Jump-Stage Panel
-function ensureDevRun(): RunState {
-  if (!activeRun) {
-    activeRun = startNewRun(selectedDifficulty);
+// Local-development-only QA / Jump-Stage Panel (loaded optionally only when present in local dev; stripped in production & excluded from repo)
+if (import.meta.env.DEV) {
+  interface LocalDevToolsCallbacks {
+    getUnlockAllNodes: () => boolean;
+    onToggleUnlockAllNodes: (enabled: boolean) => void;
+    onSwitchAct: (act: 1 | 2 | 3) => void;
+    onJumpNodeType: (act: 1 | 2 | 3 | 'current', type: 'battle' | 'elite' | 'event' | 'camp' | 'shop' | 'boss') => void;
+    onStartCustomBattle: (mapId: string, affixes: EliteAffixId[]) => void;
+    onForceBattleResult: (outcome: 'victory' | 'defeat') => void;
+    onResetCooldowns: () => void;
+    onGrantBattleTroops: (amount: number) => void;
+    onTriggerBossMeteor: () => void;
+    onShatterBossShield: () => void;
+    onTriggerShadowRain: () => void;
+    onAddGold: (amount: number) => void;
+    onHealFullHearts: () => void;
+    onMaxAllSpells: () => void;
+    onReturnToMap: () => void;
+    onSwapSlot2Spell: (spellId: UniversalSpellId) => void;
+    onAddRelic: (relicId: RelicId) => void;
+    onClearRelics: () => void;
+    onUnlockAllMeta: () => void;
+    onResetMeta: () => void;
   }
-  if (activeRun.phase === 'starter_spell' || activeRun.equippedSpells.length < 2) {
-    const starter = activeRun.starterSpellChoices[0] ?? 'meteor';
-    activeRun = pickStarterSpell(activeRun, starter);
+  interface LocalDevToolsModule {
+    DevToolsUI: new (
+      root: HTMLElement,
+      callbacks: LocalDevToolsCallbacks
+    ) => { setStatus: (msg: string) => void };
   }
-  return activeRun;
-}
 
-const devUI = new DevToolsUI(devToolsRoot, {
-  getUnlockAllNodes: () => runUI.devUnlockAllNodes,
-  onToggleUnlockAllNodes: (enabled) => {
-    runUI.devUnlockAllNodes = enabled;
-    if (activeView === 'run' && activeRun) {
-      showRunView();
-    }
-  },
-  onSwitchAct: (act) => {
-    const run = ensureDevRun();
-    activeRun = devSwitchAct(run, act);
-    showRunView();
-  },
-  onJumpNodeType: (act, type) => {
-    const run = ensureDevRun();
-    const targetAct = act === 'current' ? run.act : act;
-    activeRun = devJumpToNodeType(run, targetAct, type);
-    if (activeRun.phase === 'battle') {
-      startBattleForCurrentNode();
-    } else {
-      showRunView();
-    }
-  },
-  onStartCustomBattle: (mapId, affixes) => {
-    const run = ensureDevRun();
-    activeRun = devStartCustomBattle(run, mapId, affixes);
-    startBattleForCurrentNode();
-  },
-  onForceBattleResult: (outcome) => {
-    if (activeView !== 'battle') {
-      devUI.setStatus('当前不在战斗中，请先进入一场战斗');
-      return;
-    }
-    engine.devForceResult(outcome);
-  },
-  onResetCooldowns: () => {
-    if (activeView !== 'battle') {
-      devUI.setStatus('当前不在战斗中');
-      return;
-    }
-    engine.devResetSpellCooldowns();
-    syncSpellsDock();
-  },
-  onGrantBattleTroops: (amount) => {
-    if (activeView !== 'battle') {
-      devUI.setStatus('当前不在战斗中');
-      return;
-    }
-    engine.devGrantPlayerTroops(amount);
-  },
-  onTriggerBossMeteor: () => {
-    if (activeView !== 'battle' || !engine.devTriggerBossMeteorNow()) {
-      devUI.setStatus('仅在黑曜暴君 Boss 战中有效');
-      return;
-    }
-    devUI.setStatus('已立即触发黑曜暴君陨石点名');
-  },
-  onShatterBossShield: () => {
-    if (activeView !== 'battle' || !engine.devShatterBossShieldNow()) {
-      devUI.setStatus('当前无剩余黑曜护盾可削');
-      return;
-    }
-    syncBossHudBanner();
-    devUI.setStatus('已击碎 1 层黑曜护盾');
-  },
-  onTriggerShadowRain: () => {
-    if (activeView !== 'battle') {
-      devUI.setStatus('当前不在战斗中');
-      return;
-    }
-    engine.devTriggerShadowRainNow();
-    devUI.setStatus('已强制触发暗影箭雨预警（需场上有己方行军兵）');
-  },
-  onAddGold: (amount) => {
-    const run = ensureDevRun();
-    activeRun = devModifyRun(run, (d) => {
-      d.gold += amount;
+  const devModules = import.meta.glob('./game/devUI.ts');
+  const loadDevUI = devModules['./game/devUI.ts'] as (() => Promise<LocalDevToolsModule>) | undefined;
+  if (loadDevUI) {
+    void Promise.all([
+      loadDevUI(),
+      import('./game/expedition'),
+      import('./game/meta'),
+    ]).then(([{ DevToolsUI }, expMod, metaMod]) => {
+      const devToolsRoot = document.createElement('div');
+      devToolsRoot.id = 'dev-tools-root';
+      document.getElementById('app')?.appendChild(devToolsRoot);
+
+      const ensureDevRun = (): RunState => {
+        if (!activeRun) {
+          activeRun = startNewRun(selectedDifficulty, selectedFaction);
+        }
+        if (activeRun.phase === 'starter_spell' || activeRun.equippedSpells.length < 2) {
+          const starter = activeRun.starterSpellChoices[0] ?? 'meteor';
+          activeRun = pickStarterSpell(activeRun, starter);
+        }
+        return activeRun;
+      };
+
+      const devUI = new DevToolsUI(devToolsRoot, {
+        getUnlockAllNodes: () => runUI.devUnlockAllNodes,
+        onToggleUnlockAllNodes: (enabled) => {
+          runUI.devUnlockAllNodes = enabled;
+          if (activeView === 'run' && activeRun) {
+            showRunView();
+          }
+        },
+        onSwitchAct: (act) => {
+          const run = ensureDevRun();
+          activeRun = expMod.devSwitchAct(run, act);
+          gate.run(() => {
+            showRunView();
+          });
+        },
+        onJumpNodeType: (act, type) => {
+          const run = ensureDevRun();
+          const targetAct = act === 'current' ? run.act : act;
+          activeRun = expMod.devJumpToNodeType(run, targetAct, type);
+          gate.run(() => {
+            if (activeRun && activeRun.phase === 'battle') {
+              startBattleForCurrentNode();
+            } else {
+              showRunView();
+            }
+          });
+        },
+        onStartCustomBattle: (mapId, affixes) => {
+          const run = ensureDevRun();
+          activeRun = expMod.devStartCustomBattle(run, mapId, affixes);
+          gate.run(() => {
+            startBattleForCurrentNode();
+          });
+        },
+        onForceBattleResult: (outcome) => {
+          if (activeView !== 'battle') {
+            devUI.setStatus('当前不在战斗中，请先进入一场战斗');
+            return;
+          }
+          engine.devForceResult(outcome);
+        },
+        onResetCooldowns: () => {
+          if (activeView !== 'battle') {
+            devUI.setStatus('当前不在战斗中');
+            return;
+          }
+          engine.devResetSpellCooldowns();
+          syncSpellsDock();
+        },
+        onGrantBattleTroops: (amount) => {
+          if (activeView !== 'battle') {
+            devUI.setStatus('当前不在战斗中');
+            return;
+          }
+          engine.devGrantPlayerTroops(amount);
+        },
+        onTriggerBossMeteor: () => {
+          if (activeView !== 'battle' || !engine.devTriggerBossMeteorNow()) {
+            devUI.setStatus('仅在机制 Boss 战中有效');
+            return;
+          }
+          devUI.setStatus('已立即触发当前 Boss 专属机制');
+        },
+        onShatterBossShield: () => {
+          if (activeView !== 'battle' || !engine.devShatterBossShieldNow()) {
+            devUI.setStatus('当前无剩余黑曜护盾可削');
+            return;
+          }
+          syncBossHudBanner();
+          devUI.setStatus('已击碎 1 层黑曜护盾');
+        },
+        onTriggerShadowRain: () => {
+          if (activeView !== 'battle') {
+            devUI.setStatus('当前不在战斗中');
+            return;
+          }
+          engine.devTriggerShadowRainNow();
+          devUI.setStatus('已强制触发暗影箭雨预警（需场上有己方行军兵）');
+        },
+        onAddGold: (amount) => {
+          const run = ensureDevRun();
+          activeRun = expMod.devModifyRun(run, (d) => {
+            d.gold += amount;
+          });
+          syncRunHudPill(activeRun);
+          if (activeView === 'run') showRunView();
+        },
+        onHealFullHearts: () => {
+          const run = ensureDevRun();
+          activeRun = expMod.devModifyRun(run, (d) => {
+            d.hearts = d.maxHearts;
+          });
+          syncRunHudPill(activeRun);
+          if (activeView === 'run') showRunView();
+        },
+        onMaxAllSpells: () => {
+          const run = ensureDevRun();
+          activeRun = expMod.devModifyRun(run, (d) => {
+            for (const spId of d.equippedSpells) {
+              d.spellLevels[spId] = 3;
+            }
+          });
+          if (activeView === 'battle') {
+            startBattleForCurrentNode();
+          } else if (activeView === 'run') {
+            showRunView();
+          }
+        },
+        onReturnToMap: () => {
+          const run = ensureDevRun();
+          activeRun = expMod.devModifyRun(run, (d) => {
+            d.phase = 'map';
+            d.pendingRewards = [];
+            d.pendingShop = null;
+            d.pendingEvent = null;
+          });
+          gate.run(() => {
+            showRunView();
+          });
+        },
+        onSwapSlot2Spell: (spellId) => {
+          const run = ensureDevRun();
+          activeRun = expMod.devModifyRun(run, (d) => {
+            const sigSpell = SIGNATURE_SPELL_BY_FACTION[d.faction ?? 'human'] ?? 'holy_shield';
+            const prevLv = d.equippedSpells[1] ? (d.spellLevels[d.equippedSpells[1]] ?? 1) : 1;
+            d.equippedSpells = [sigSpell, spellId];
+            d.spellLevels[sigSpell] = d.spellLevels[sigSpell] ?? 1;
+            d.spellLevels[spellId] = prevLv;
+          });
+          if (activeView === 'battle') {
+            startBattleForCurrentNode();
+          } else if (activeView === 'run') {
+            showRunView();
+          }
+        },
+        onAddRelic: (relicId) => {
+          const run = ensureDevRun();
+          activeRun = expMod.devGrantRelic(run, relicId);
+          if (activeView === 'battle') {
+            startBattleForCurrentNode();
+          } else if (activeView === 'run') {
+            showRunView();
+          }
+        },
+        onClearRelics: () => {
+          const run = ensureDevRun();
+          activeRun = expMod.devModifyRun(run, (d) => {
+            d.relics = [];
+          });
+          if (activeView === 'battle') {
+            startBattleForCurrentNode();
+          } else if (activeView === 'run') {
+            showRunView();
+          }
+        },
+        onUnlockAllMeta: () => {
+          metaSave = metaMod.devUnlockAllMeta(metaSave);
+          if (activeView === 'title') {
+            runUI.renderTitle(saveSlots, selectedDifficulty, selectedFaction, metaSave);
+          }
+        },
+        onResetMeta: () => {
+          metaSave = metaMod.resetMetaSave();
+          selectedFaction = 'human';
+          if (activeView === 'title') {
+            runUI.renderTitle(saveSlots, selectedDifficulty, selectedFaction, metaSave);
+          }
+        },
+      });
     });
-    syncRunHudPill(activeRun);
-    if (activeView === 'run') showRunView();
-  },
-  onHealFullHearts: () => {
-    const run = ensureDevRun();
-    activeRun = devModifyRun(run, (d) => {
-      d.hearts = d.maxHearts;
-    });
-    syncRunHudPill(activeRun);
-    if (activeView === 'run') showRunView();
-  },
-  onMaxAllSpells: () => {
-    const run = ensureDevRun();
-    activeRun = devModifyRun(run, (d) => {
-      for (const spId of d.equippedSpells) {
-        d.spellLevels[spId] = 3;
-      }
-    });
-    if (activeView === 'battle') {
-      startBattleForCurrentNode();
-    } else if (activeView === 'run') {
-      showRunView();
-    }
-  },
-  onReturnToMap: () => {
-    const run = ensureDevRun();
-    activeRun = devModifyRun(run, (d) => {
-      d.phase = 'map';
-      d.pendingRewards = [];
-      d.pendingShop = null;
-      d.pendingEvent = null;
-    });
-    showRunView();
-  },
-  onSwapSlot2Spell: (spellId) => {
-    const run = ensureDevRun();
-    activeRun = devModifyRun(run, (d) => {
-      const prevLv = d.equippedSpells[1] ? (d.spellLevels[d.equippedSpells[1]] ?? 1) : 1;
-      d.equippedSpells = [SIGNATURE_SPELL_ID, spellId];
-      d.spellLevels[spellId] = prevLv;
-    });
-    if (activeView === 'battle') {
-      startBattleForCurrentNode();
-    } else if (activeView === 'run') {
-      showRunView();
-    }
-  },
-  onAddRelic: (relicId) => {
-    const run = ensureDevRun();
-    activeRun = devGrantRelic(run, relicId);
-    if (activeView === 'battle') {
-      startBattleForCurrentNode();
-    } else if (activeView === 'run') {
-      showRunView();
-    }
-  },
-  onClearRelics: () => {
-    const run = ensureDevRun();
-    activeRun = devModifyRun(run, (d) => {
-      d.relics = [];
-    });
-    if (activeView === 'battle') {
-      startBattleForCurrentNode();
-    } else if (activeView === 'run') {
-      showRunView();
-    }
-  },
-});
+  }
+}
 
 // Bootstrap
 showTitleView();

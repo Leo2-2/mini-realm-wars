@@ -1,4 +1,5 @@
 import { isValidEliteAffixId, pickEliteAffixesForAct } from './affixes';
+import { getFactionDef, isValidFactionId, pickOpposingFactions } from './factions';
 import { MAPS } from './maps';
 import { createMapVariantConfig } from './mapVariants';
 import { getRelicDef, getRelicsByRarity, isValidRelicId, RELIC_RARITY_META } from './relics';
@@ -31,7 +32,7 @@ import {
   getSpellDef,
   getSpellSpec,
   isValidSpellId,
-  SIGNATURE_SPELL_ID,
+  SIGNATURE_SPELL_BY_FACTION,
   UNIVERSAL_SPELL_IDS,
 } from './spells';
 import {
@@ -40,6 +41,7 @@ import {
   BossId,
   DifficultyId,
   EliteAffixId,
+  FactionId,
   RelicId,
   RelicRarity,
   SpellId,
@@ -71,11 +73,34 @@ const VALID_NODE_TYPES: readonly ExpeditionNodeType[] = ['battle', 'elite', 'eve
 const ACT1_BATTLE_MAPS = ['emerald_valley', 'windmill_cross', 'spire_cloister', 'frostmoon_isles', 'twin_bridges'];
 const ACT1_ELITE_MAPS = ['twin_bridges', 'iron_bastion', 'spire_cloister', 'windmill_cross'];
 
-const ACT2_BATTLE_MAPS = ['twin_bridges', 'spire_cloister', 'iron_bastion', 'frostmoon_isles', 'three_crowns', 'windmill_cross'];
-const ACT2_ELITE_MAPS = ['three_crowns', 'triad_citadel', 'iron_bastion', 'twin_bridges'];
+const ACT2_BATTLE_MAPS = [
+  'sunspire_labyrinth',
+  'crimson_delta',
+  'amber_crossroads',
+  'frostmoon_isles',
+  'iron_bastion',
+];
+const ACT2_ELITE_MAPS = [
+  'sunspire_labyrinth',
+  'crimson_delta',
+  'amber_crossroads',
+  'triad_citadel',
+];
 
-const ACT3_BATTLE_MAPS = ['iron_bastion', 'frostmoon_isles', 'three_crowns', 'triad_citadel', 'spire_cloister', 'windmill_cross'];
-const ACT3_ELITE_MAPS = ['triad_citadel', 'three_crowns', 'iron_bastion', 'frostmoon_isles'];
+const ACT3_BATTLE_MAPS = [
+  'ashen_citadel_web',
+  'sundered_bastions',
+  'crown_of_ashes',
+  'sunspire_labyrinth',
+  'crimson_delta',
+  'amber_crossroads',
+];
+const ACT3_ELITE_MAPS = [
+  'ashen_citadel_web',
+  'sundered_bastions',
+  'crown_of_ashes',
+  'amber_crossroads',
+];
 
 function randInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -101,6 +126,7 @@ function cloneRun(run: RunState): RunState {
       ...n,
       mapVariant: n.mapVariant ? { ...n.mapVariant } : undefined,
       enemyPersonalities: [...n.enemyPersonalities],
+      enemyFactions: n.enemyFactions ? [...n.enemyFactions] : undefined,
       eliteAffixes: n.eliteAffixes ? [...n.eliteAffixes] : undefined,
       nextIds: [...n.nextIds],
     })),
@@ -257,7 +283,8 @@ function selectLayerEdgeTemplate(n: number, m: number): number[][] {
 
 export function generateExpeditionGraph(
   difficulty: DifficultyId,
-  act: ExpeditionAct = 1
+  act: ExpeditionAct = 1,
+  playerFaction: FactionId = 'human'
 ): ExpeditionNode[] {
   const diffOffset = Math.max(0, VALID_DIFFICULTIES.indexOf(difficulty));
   const battlePool = shuffle(
@@ -273,6 +300,19 @@ export function generateExpeditionGraph(
   let personalityCursor = diffOffset + act * 2;
   let variantSeedBase = randInt(100, 99999);
 
+  // Shuffled deck of opposing races (excluding player's faction) so consecutive non-boss stages feel diverse
+  let opposingDeck = pickOpposingFactions(playerFaction, 3);
+  const drawOpposingFactions = (enemyCount: number): FactionId[] => {
+    if (enemyCount <= 0) return [];
+    if (enemyCount >= 2) {
+      return pickOpposingFactions(playerFaction, enemyCount);
+    }
+    if (opposingDeck.length === 0) {
+      opposingDeck = pickOpposingFactions(playerFaction, 3);
+    }
+    return [opposingDeck.pop()!];
+  };
+
   const layers: ExpeditionNode[][] = [];
 
   for (let depth = 1; depth <= EXPEDITION_MAX_DEPTH; depth++) {
@@ -285,6 +325,7 @@ export function generateExpeditionGraph(
       let mapId = '';
       let mapVariant: ExpeditionNode['mapVariant'];
       let enemyPersonalities: AiPersonality[] = [];
+      let enemyFactions: FactionId[] | undefined;
       let eliteAffixes: EliteAffixId[] | undefined;
       let bossId: BossId | undefined;
       let title = '';
@@ -293,9 +334,7 @@ export function generateExpeditionGraph(
       if (type === 'battle' || type === 'elite' || type === 'boss') {
         if (type === 'boss') {
           mapId = actMeta.bossMapId;
-          if (act === 3) {
-            bossId = 'obsidian_tyrant';
-          }
+          bossId = act === 1 ? 'frost_queen' : act === 2 ? 'void_lord' : 'obsidian_tyrant';
         } else if (type === 'elite') {
           mapId = elitePool[eliteCursor % elitePool.length];
           eliteCursor++;
@@ -313,23 +352,29 @@ export function generateExpeditionGraph(
         mapVariant = createMapVariantConfig(mapId, act, variantSeedBase, allowMirror);
 
         if (type === 'boss') {
-          enemyPersonalities = mapBp.enemies.length === 2 ? ['raider', 'turtle'] : ['turtle'];
+          enemyPersonalities = mapBp.enemies.length === 2 ? ['raider', 'turtle'] : [mapBp.enemies[0]?.personality ?? 'turtle'];
           title = actMeta.boss.title;
           subtitle =
-            act === 3
-              ? '熔岩魔堡 · 3层黑曜护盾 · 暴君陨石'
-              : `${mapBp.name} · ${mapBp.modeTag} · 幕底 Boss`;
+            act === 1
+              ? '永冬要塞 · 暴风雪封道 · 绕道破冰'
+              : act === 2
+                ? '裂隙王座 · 虚空突袭 · 双锚点反噬'
+                : '熔岩魔堡 · 3层黑曜护盾 · 暴君陨石';
         } else {
           enemyPersonalities = buildEnemyPersonalities(mapBp.enemies.length, personalityCursor);
           personalityCursor++;
+          enemyFactions = drawOpposingFactions(mapBp.enemies.length);
+          const enemyFacText = enemyFactions
+            .map((f) => `${getFactionDef(f).icon}${getFactionDef(f).name}`)
+            .join(' / ');
           const aiDesc = enemyPersonalities.map((p) => PERSONALITY_LABEL[p]).join(' / ');
           const mirrorTag = mapVariant.mirrorX ? '镜像' : '';
           if (type === 'elite') {
             title = `精英 · ${mapBp.name}`;
-            subtitle = `${mapBp.modeTag}${mirrorTag ? `(${mirrorTag})` : ''} · ${aiDesc} · ${BATTLE_GOLD_REWARDS.elite}G`;
+            subtitle = `${enemyFacText} · ${mapBp.modeTag}${mirrorTag ? `(${mirrorTag})` : ''} · ${aiDesc} · ${BATTLE_GOLD_REWARDS.elite}G`;
           } else {
             title = mapBp.name;
-            subtitle = `${mapBp.modeTag}${mirrorTag ? `(${mirrorTag})` : ''} · ${aiDesc}`;
+            subtitle = `${enemyFacText} · ${mapBp.modeTag}${mirrorTag ? `(${mirrorTag})` : ''} · ${aiDesc}`;
           }
         }
       } else if (type === 'camp') {
@@ -352,6 +397,7 @@ export function generateExpeditionGraph(
         mapId,
         mapVariant,
         enemyPersonalities,
+        enemyFactions,
         eliteAffixes,
         bossId,
         title,
@@ -378,13 +424,15 @@ export function generateExpeditionGraph(
   return layers.flat();
 }
 
-export function startNewRun(difficulty: DifficultyId): RunState {
+export function startNewRun(difficulty: DifficultyId, faction: FactionId = 'human'): RunState {
   const starterChoices = shuffle(UNIVERSAL_SPELL_IDS).slice(0, 3) as UniversalSpellId[];
   const act: ExpeditionAct = 1;
+  const sigSpell = SIGNATURE_SPELL_BY_FACTION[faction] ?? getFactionDef('human').signatureSpellId;
 
   const run: RunState = {
     version: 2,
     runId: `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    faction,
     difficulty,
     act,
     maxActs: EXPEDITION_MAX_ACTS,
@@ -394,11 +442,11 @@ export function startNewRun(difficulty: DifficultyId): RunState {
     depth: 0,
     currentNodeId: null,
     phase: 'starter_spell',
-    nodes: generateExpeditionGraph(difficulty, act),
-    equippedSpells: [SIGNATURE_SPELL_ID],
+    nodes: generateExpeditionGraph(difficulty, act, faction),
+    equippedSpells: [sigSpell],
     starterSpellChoices: starterChoices,
     spellLevels: {
-      [SIGNATURE_SPELL_ID]: 1,
+      [sigSpell]: 1,
     },
     relics: [],
     elitesCleared: 0,
@@ -431,9 +479,10 @@ export function pickStarterSpell(run: RunState, spellId: UniversalSpellId): RunS
   if (!run.starterSpellChoices.includes(spellId)) return run;
 
   const next = cloneRun(run);
-  next.equippedSpells = [SIGNATURE_SPELL_ID, spellId];
+  const sigSpell = SIGNATURE_SPELL_BY_FACTION[next.faction] ?? 'holy_shield';
+  next.equippedSpells = [sigSpell, spellId];
   next.spellLevels = {
-    [SIGNATURE_SPELL_ID]: 1,
+    [sigSpell]: 1,
     [spellId]: 1,
   };
   next.phase = 'map';
@@ -757,21 +806,51 @@ export function getNodeEnemyBoost(run: RunState, node: ExpeditionNode) {
 export function buildBattleConfig(run: RunState, node: ExpeditionNode): BattleConfig {
   const nodeType: BattleConfig['nodeType'] =
     node.type === 'elite' ? 'elite' : node.type === 'boss' ? 'boss' : 'battle';
+  const playerFaction: FactionId = run.faction ?? 'human';
+  const defaultBossId: BossId | undefined =
+    nodeType === 'boss'
+      ? run.act === 1
+        ? 'frost_queen'
+        : run.act === 2
+          ? 'void_lord'
+          : 'obsidian_tyrant'
+      : undefined;
+
+  let enemyFactions: FactionId[] | undefined;
+  if (nodeType !== 'boss') {
+    const validStored = node.enemyFactions?.filter(
+      (f) => isValidFactionId(f) && f !== playerFaction
+    );
+    if (validStored && validStored.length > 0) {
+      enemyFactions = validStored;
+    } else {
+      // Deterministic fallback for pre-existing saved nodes so every non-boss stage still varies by node
+      const mapBp = MAPS.find((m) => m.id === node.mapId) ?? MAPS[0];
+      let seed = 0;
+      for (let i = 0; i < node.id.length; i++) {
+        seed = (seed * 31 + node.id.charCodeAt(i)) >>> 0;
+      }
+      enemyFactions = pickOpposingFactions(playerFaction, mapBp.enemies.length, seed);
+    }
+  }
+
   return {
     act: run.act,
+    faction: playerFaction,
     mapId: node.mapId,
     mapVariant: node.mapVariant ? { ...node.mapVariant } : undefined,
     difficulty: run.difficulty,
     nodeType,
     depth: node.depth,
     enemyPersonalities: [...node.enemyPersonalities],
+    enemyFactions,
     equippedSpells: [...run.equippedSpells],
     spellLevels: { ...run.spellLevels },
     bonusStartTroops: run.nextBattleBonusTroops,
     relicIds: [...run.relics],
     enemyBoost: computeEnemyBoost(run.act, nodeType, run.elitesCleared, run.bossesCleared),
     eliteAffixes: node.eliteAffixes ? [...node.eliteAffixes] : [],
-    bossId: node.bossId ?? (nodeType === 'boss' && run.act === 3 ? 'obsidian_tyrant' : undefined),
+    bossId: node.bossId ?? defaultBossId,
   };
 }
 
@@ -1266,7 +1345,7 @@ export function claimReward(run: RunState, rewardId: string): RunState {
     next.depth = 0;
     next.currentNodeId = null;
     next.hearts = next.maxHearts;
-    next.nodes = generateExpeditionGraph(next.difficulty, nextAct);
+    next.nodes = generateExpeditionGraph(next.difficulty, nextAct, next.faction ?? 'human');
     next.bossPreview = { ...ACT_META[nextAct].boss };
     next.lastRewardNote = `${rewardNote ? `${rewardNote} · ` : ''}已进入【${ACT_META[nextAct].name}】，远征之心回满（♥ ${next.hearts}/${next.maxHearts}）！`;
   } else {
@@ -1582,7 +1661,7 @@ export function devSwitchAct(run: RunState, targetAct: ExpeditionAct): RunState 
   next.depth = 0;
   next.currentNodeId = null;
   next.phase = 'map';
-  next.nodes = generateExpeditionGraph(next.difficulty, targetAct);
+  next.nodes = generateExpeditionGraph(next.difficulty, targetAct, next.faction ?? 'human');
   next.bossPreview = { ...ACT_META[targetAct].boss };
   next.pendingRewards = [];
   next.pendingShop = null;
@@ -1590,8 +1669,10 @@ export function devSwitchAct(run: RunState, targetAct: ExpeditionAct): RunState 
   next.lastBattleSummary = null;
   next.lastRewardNote = undefined;
   if (next.equippedSpells.length < 2) {
+    const sigSpell = SIGNATURE_SPELL_BY_FACTION[next.faction ?? 'human'] ?? 'holy_shield';
     const fallback = next.starterSpellChoices[0] ?? 'meteor';
-    next.equippedSpells = [SIGNATURE_SPELL_ID, fallback];
+    next.equippedSpells = [sigSpell, fallback];
+    next.spellLevels[sigSpell] = next.spellLevels[sigSpell] ?? 1;
     next.spellLevels[fallback] = next.spellLevels[fallback] ?? 1;
   }
   saveActiveRun(next);
@@ -1605,8 +1686,10 @@ export function devJumpToNodeType(
 ): RunState {
   let working = run.act === targetAct ? cloneRun(run) : devSwitchAct(run, targetAct);
   if (working.equippedSpells.length < 2) {
+    const sigSpell = SIGNATURE_SPELL_BY_FACTION[working.faction ?? 'human'] ?? 'holy_shield';
     const fallback = working.starterSpellChoices[0] ?? 'meteor';
-    working.equippedSpells = [SIGNATURE_SPELL_ID, fallback];
+    working.equippedSpells = [sigSpell, fallback];
+    working.spellLevels[sigSpell] = working.spellLevels[sigSpell] ?? 1;
     working.spellLevels[fallback] = working.spellLevels[fallback] ?? 1;
   }
   const target =
@@ -1625,17 +1708,33 @@ export function devStartCustomBattle(
   mapId: string,
   affixes: EliteAffixId[]
 ): RunState {
-  const isObsidianBoss = mapId === 'obsidian_citadel';
-  const targetAct: ExpeditionAct = isObsidianBoss ? 3 : run.act;
+  const customBossId: BossId | undefined =
+    mapId === 'eternal_winter_keep'
+      ? 'frost_queen'
+      : mapId === 'rift_throne'
+        ? 'void_lord'
+        : mapId === 'obsidian_citadel'
+          ? 'obsidian_tyrant'
+          : undefined;
+  const targetAct: ExpeditionAct =
+    customBossId === 'frost_queen'
+      ? 1
+      : customBossId === 'void_lord'
+        ? 2
+        : customBossId === 'obsidian_tyrant'
+          ? 3
+          : run.act;
   const next = run.act === targetAct ? cloneRun(run) : devSwitchAct(run, targetAct);
   if (next.equippedSpells.length < 2) {
+    const sigSpell = SIGNATURE_SPELL_BY_FACTION[next.faction ?? 'human'] ?? 'holy_shield';
     const fallback = next.starterSpellChoices[0] ?? 'meteor';
-    next.equippedSpells = [SIGNATURE_SPELL_ID, fallback];
+    next.equippedSpells = [sigSpell, fallback];
+    next.spellLevels[sigSpell] = next.spellLevels[sigSpell] ?? 1;
     next.spellLevels[fallback] = next.spellLevels[fallback] ?? 1;
   }
 
   const bp = MAPS.find((m) => m.id === mapId) ?? MAPS[0];
-  const nodeType: 'battle' | 'elite' | 'boss' = isObsidianBoss
+  const nodeType: 'battle' | 'elite' | 'boss' = customBossId
     ? 'boss'
     : affixes.length > 0
       ? 'elite'
@@ -1647,12 +1746,17 @@ export function devStartCustomBattle(
 
   anchor.type = nodeType;
   anchor.mapId = bp.id;
-  anchor.mapVariant = createMapVariantConfig(bp.id, next.act, randInt(1, 9999), !isObsidianBoss);
+  anchor.mapVariant = createMapVariantConfig(bp.id, next.act, randInt(1, 9999), !customBossId);
   anchor.enemyPersonalities = bp.enemies.map((e) => e.personality);
+  anchor.enemyFactions = customBossId
+    ? undefined
+    : pickOpposingFactions(next.faction ?? 'human', bp.enemies.length);
   anchor.eliteAffixes = [...affixes];
-  anchor.bossId = isObsidianBoss ? 'obsidian_tyrant' : undefined;
-  anchor.title = isObsidianBoss ? ACT_META[3].boss.title : `[DEV] ${bp.name}`;
-  anchor.subtitle = isObsidianBoss ? '开发者直达 · 熔岩魔堡 Boss 战' : `开发者测试战 · ${bp.modeTag}`;
+  anchor.bossId = customBossId;
+  anchor.title = customBossId ? ACT_META[targetAct].boss.title : `[DEV] ${bp.name}`;
+  anchor.subtitle = customBossId
+    ? `开发者直达 · ${ACT_META[targetAct].boss.title}`
+    : `开发者测试战 · ${bp.modeTag}`;
   anchor.visited = true;
   anchor.cleared = false;
 
@@ -1708,24 +1812,93 @@ function getStorage(): Storage | null {
   return null;
 }
 
-export function saveActiveRun(run: RunState): void {
+export const SAVE_SLOT_COUNT = 3 as const;
+export type SaveSlotIndex = 0 | 1 | 2;
+
+const SAVE_SLOT_KEYS: readonly [string, string, string] = [
+  'mini_realm_wars_save_slot_0',
+  'mini_realm_wars_save_slot_1',
+  'mini_realm_wars_save_slot_2',
+];
+const PREFS_STORAGE_KEY = 'mini_realm_wars_prefs_v1';
+
+let activeSaveSlot: SaveSlotIndex = 0;
+
+export function getActiveSaveSlot(): SaveSlotIndex {
+  return activeSaveSlot;
+}
+
+export function setActiveSaveSlot(slot: SaveSlotIndex): void {
+  activeSaveSlot = slot;
+}
+
+export function loadDifficultyPref(): DifficultyId {
+  const storage = getStorage();
+  if (!storage) return 'standard';
+  try {
+    const raw = storage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return 'standard';
+    const parsed = JSON.parse(raw) as { difficulty?: unknown };
+    if (typeof parsed.difficulty === 'string' && VALID_DIFFICULTIES.includes(parsed.difficulty as DifficultyId)) {
+      return parsed.difficulty as DifficultyId;
+    }
+  } catch {
+    // ignore
+  }
+  return 'standard';
+}
+
+export function saveDifficultyPref(diff: DifficultyId): void {
   const storage = getStorage();
   if (!storage) return;
   try {
-    storage.setItem(ACTIVE_RUN_STORAGE_KEY, JSON.stringify(run));
+    storage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ difficulty: diff }));
+  } catch {
+    // ignore
+  }
+}
+
+function getSlotKey(slot: SaveSlotIndex): string {
+  return SAVE_SLOT_KEYS[slot];
+}
+
+function migrateLegacySingleSaveIfNeeded(): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    const legacyRaw = storage.getItem(ACTIVE_RUN_STORAGE_KEY);
+    if (!legacyRaw) return;
+    if (!storage.getItem(SAVE_SLOT_KEYS[0])) {
+      storage.setItem(SAVE_SLOT_KEYS[0], legacyRaw);
+    }
+    storage.removeItem(ACTIVE_RUN_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function saveActiveRun(run: RunState, slot: SaveSlotIndex = activeSaveSlot): void {
+  const storage = getStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(getSlotKey(slot), JSON.stringify(run));
   } catch {
     // Ignore quota/storage errors safely
   }
 }
 
-export function clearActiveRun(): void {
+export function clearSaveSlot(slot: SaveSlotIndex): void {
   const storage = getStorage();
   if (!storage) return;
   try {
-    storage.removeItem(ACTIVE_RUN_STORAGE_KEY);
+    storage.removeItem(getSlotKey(slot));
   } catch {
     // Ignore storage errors safely
   }
+}
+
+export function clearActiveRun(): void {
+  clearSaveSlot(activeSaveSlot);
 }
 
 function isSpellLevel(v: unknown): v is SpellLevel {
@@ -1754,6 +1927,8 @@ function isValidNode(n: unknown): n is ExpeditionNode {
     VALID_NODE_TYPES.includes(obj.type as ExpeditionNodeType) &&
     typeof obj.mapId === 'string' &&
     Array.isArray(obj.enemyPersonalities) &&
+    (obj.enemyFactions === undefined ||
+      (Array.isArray(obj.enemyFactions) && obj.enemyFactions.every(isValidFactionId))) &&
     (obj.eliteAffixes === undefined ||
       (Array.isArray(obj.eliteAffixes) && obj.eliteAffixes.every(isValidEliteAffixId))) &&
     typeof obj.title === 'string' &&
@@ -1764,22 +1939,39 @@ function isValidNode(n: unknown): n is ExpeditionNode {
   );
 }
 
-export function loadActiveRun(): RunState | null {
+export function loadSaveSlot(slot: SaveSlotIndex): RunState | null {
+  migrateLegacySingleSaveIfNeeded();
   const storage = getStorage();
   if (!storage) return null;
 
   let raw: string | null = null;
   try {
-    raw = storage.getItem(ACTIVE_RUN_STORAGE_KEY);
+    raw = storage.getItem(getSlotKey(slot));
   } catch {
     return null;
   }
   if (!raw) return null;
 
+  const parsed = parseAndValidateRun(raw);
+  if (!parsed) {
+    clearSaveSlot(slot);
+    return null;
+  }
+  return parsed;
+}
+
+export function loadAllSaveSlots(): [RunState | null, RunState | null, RunState | null] {
+  return [loadSaveSlot(0), loadSaveSlot(1), loadSaveSlot(2)];
+}
+
+export function loadActiveRun(): RunState | null {
+  return loadSaveSlot(activeSaveSlot);
+}
+
+function parseAndValidateRun(raw: string): RunState | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') {
-      clearActiveRun();
       return null;
     }
 
@@ -1787,21 +1979,24 @@ export function loadActiveRun(): RunState | null {
 
     // Strictly require version 2 (cleanly discards legacy Phase 2A v1 saves)
     if (obj.version !== 2 || typeof obj.runId !== 'string' || obj.runId.length === 0) {
-      clearActiveRun();
+      return null;
+    }
+
+    // Backwards-compatible default for Phase 2B/2C saves before multi-faction Phase 3
+    if (obj.faction === undefined) {
+      obj.faction = 'human';
+    } else if (!isValidFactionId(obj.faction)) {
       return null;
     }
 
     if (obj.act !== 1 && obj.act !== 2 && obj.act !== 3) {
-      clearActiveRun();
       return null;
     }
     if (obj.maxActs !== EXPEDITION_MAX_ACTS) {
-      clearActiveRun();
       return null;
     }
 
     if (typeof obj.difficulty !== 'string' || !VALID_DIFFICULTIES.includes(obj.difficulty as DifficultyId)) {
-      clearActiveRun();
       return null;
     }
 
@@ -1814,12 +2009,10 @@ export function loadActiveRun(): RunState | null {
       obj.maxHearts < 1 ||
       obj.hearts > obj.maxHearts
     ) {
-      clearActiveRun();
       return null;
     }
 
     if (!isNonNegFinite(obj.gold) || !isNonNegFinite(obj.elitesCleared) || !isNonNegFinite(obj.bossesCleared)) {
-      clearActiveRun();
       return null;
     }
 
@@ -1829,17 +2022,14 @@ export function loadActiveRun(): RunState | null {
       obj.depth < 0 ||
       obj.depth > EXPEDITION_MAX_DEPTH
     ) {
-      clearActiveRun();
       return null;
     }
 
     if (!isNonNegFinite(obj.nextBattleBonusTroops)) {
-      clearActiveRun();
       return null;
     }
 
     if (!Array.isArray(obj.nodes) || obj.nodes.length === 0 || !obj.nodes.every(isValidNode)) {
-      clearActiveRun();
       return null;
     }
 
@@ -1847,57 +2037,46 @@ export function loadActiveRun(): RunState | null {
       (n) => n.depth === EXPEDITION_MAX_DEPTH && n.type === 'boss'
     );
     if (!hasTopBoss) {
-      clearActiveRun();
       return null;
     }
 
     if (!Array.isArray(obj.equippedSpells) || obj.equippedSpells.length < 1 || obj.equippedSpells.length > 2) {
-      clearActiveRun();
       return null;
     }
     if (!obj.equippedSpells.every(isValidSpellId)) {
-      clearActiveRun();
       return null;
     }
 
     if (!Array.isArray(obj.starterSpellChoices) || !obj.starterSpellChoices.every(isValidSpellId)) {
-      clearActiveRun();
       return null;
     }
 
     if (!obj.spellLevels || typeof obj.spellLevels !== 'object') {
-      clearActiveRun();
       return null;
     }
     const sl = obj.spellLevels as Record<string, unknown>;
     for (const spId of obj.equippedSpells as SpellId[]) {
       if (!isSpellLevel(sl[spId])) {
-        clearActiveRun();
         return null;
       }
     }
 
     if (!Array.isArray(obj.relics) || !obj.relics.every(isValidRelicId)) {
-      clearActiveRun();
       return null;
     }
     if (!Array.isArray(obj.usedEventIds)) {
-      clearActiveRun();
       return null;
     }
 
     if (typeof obj.phase !== 'string' || !VALID_ACTIVE_PHASES.includes(obj.phase as RunPhase)) {
-      clearActiveRun();
       return null;
     }
 
     if (obj.phase !== 'starter_spell' && (obj.equippedSpells as SpellId[]).length !== 2) {
-      clearActiveRun();
       return null;
     }
 
     if (!obj.stats || typeof obj.stats !== 'object') {
-      clearActiveRun();
       return null;
     }
     const st = obj.stats as Record<string, unknown>;
@@ -1912,31 +2091,26 @@ export function loadActiveRun(): RunState | null {
       !isNonNegFinite(st.totalNodesCaptured) ||
       !isNonNegFinite(st.totalElapsed)
     ) {
-      clearActiveRun();
       return null;
     }
 
     if (!obj.bossPreview || typeof obj.bossPreview !== 'object') {
-      clearActiveRun();
       return null;
     }
 
     const nodeIds = new Set((obj.nodes as ExpeditionNode[]).map((n) => n.id));
     if (obj.currentNodeId !== null && (typeof obj.currentNodeId !== 'string' || !nodeIds.has(obj.currentNodeId))) {
-      clearActiveRun();
       return null;
     }
 
     if (obj.phase === 'battle' || obj.phase === 'camp') {
       if (typeof obj.currentNodeId !== 'string' || !nodeIds.has(obj.currentNodeId)) {
-        clearActiveRun();
         return null;
       }
     }
 
     if (obj.phase === 'reward' || obj.phase === 'boss_reward') {
       if (!Array.isArray(obj.pendingRewards) || obj.pendingRewards.length === 0) {
-        clearActiveRun();
         return null;
       }
     }
@@ -1948,7 +2122,6 @@ export function loadActiveRun(): RunState | null {
         !Array.isArray((obj.pendingShop as Record<string, unknown>).items) ||
         typeof (obj.pendingShop as Record<string, unknown>).rerollCost !== 'number'
       ) {
-        clearActiveRun();
         return null;
       }
     }
@@ -1960,14 +2133,12 @@ export function loadActiveRun(): RunState | null {
         !Array.isArray((obj.pendingEvent as Record<string, unknown>).choices) ||
         typeof (obj.pendingEvent as Record<string, unknown>).eventId !== 'string'
       ) {
-        clearActiveRun();
         return null;
       }
     }
 
     return parsed as RunState;
   } catch {
-    clearActiveRun();
     return null;
   }
 }

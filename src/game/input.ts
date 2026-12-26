@@ -1,5 +1,5 @@
 import { sound } from './audio';
-import { NODE_CONFIG, WORLD_HEIGHT, WORLD_WIDTH } from './constants';
+import { NODE_CONFIG, WORLD_WIDTH } from './constants';
 import { GameEngine } from './engine';
 import { sampleQuadCurve } from './maps';
 import { getSpellDef } from './spells';
@@ -132,22 +132,30 @@ export class InputController {
   }
 
   public updateViewport(cssWidth: number, cssHeight: number): void {
-    const scale = Math.min(cssWidth / WORLD_WIDTH, cssHeight / WORLD_HEIGHT);
-    const offsetX = (cssWidth - WORLD_WIDTH * scale) / 2;
-    const offsetY = (cssHeight - WORLD_HEIGHT * scale) / 2;
+    const worldW = this.engine.worldWidth;
+    const worldH = this.engine.worldHeight;
+    const scale = Math.min(cssWidth / worldW, cssHeight / worldH);
+    const offsetX = (cssWidth - worldW * scale) / 2;
+    const offsetY = (cssHeight - worldH * scale) / 2;
     this.transform = { scale, offsetX, offsetY };
+  }
+
+  private getMapUiScale(): number {
+    return Math.max(1, this.engine.worldWidth / WORLD_WIDTH);
   }
 
   private getUpgradeBadgePos(n: NodeState): Vec2 {
     const r = NODE_CONFIG[n.type].radius;
-    return { x: n.x + r * 0.78, y: n.y - r * 0.88 };
+    const uiScale = 1 + (this.getMapUiScale() - 1) * 0.65;
+    return { x: n.x + r * 0.78 * uiScale, y: n.y - r * 0.88 * uiScale };
   }
 
   private hitUpgradeBadge(pos: Vec2): NodeState | null {
+    const hitR = 18 * this.getMapUiScale();
     for (const n of this.engine.nodes) {
       if (n.team !== 'player' || !this.engine.canUpgradeNode(n)) continue;
       const bp = this.getUpgradeBadgePos(n);
-      if (Math.hypot(pos.x - bp.x, pos.y - bp.y) <= 18) {
+      if (Math.hypot(pos.x - bp.x, pos.y - bp.y) <= hitR) {
         return n;
       }
     }
@@ -155,6 +163,7 @@ export class InputController {
   }
 
   private hitSupplyCancel(pos: Vec2): string | null {
+    const hitR = 18 * this.getMapUiScale();
     for (const line of this.engine.supplyLines) {
       if (line.team !== 'player') continue;
       const edge = this.engine.getEdgeBetween(line.fromNodeId, line.toNodeId);
@@ -164,7 +173,7 @@ export class InputController {
       const mid = edge
         ? sampleQuadCurve(a, { x: edge.cx, y: edge.cy }, b, 0.5)
         : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      if (Math.hypot(pos.x - mid.x, pos.y - mid.y) <= 18) {
+      if (Math.hypot(pos.x - mid.x, pos.y - mid.y) <= hitR) {
         return line.id;
       }
     }
@@ -172,10 +181,11 @@ export class InputController {
   }
 
   private hitNode(pos: Vec2, extraPad = 10): NodeState | null {
+    const uiScale = this.getMapUiScale();
     let best: NodeState | null = null;
     let bestD = Infinity;
     for (const n of this.engine.nodes) {
-      const hitR = NODE_CONFIG[n.type].radius + extraPad;
+      const hitR = NODE_CONFIG[n.type].radius + extraPad * uiScale;
       const d = Math.hypot(pos.x - n.x, pos.y - n.y);
       if (d <= hitR && d < bestD) {
         bestD = d;
@@ -319,7 +329,7 @@ export class InputController {
       if (this.armedSpell) {
         const def = getSpellDef(this.armedSpell);
         if (def.targetMode === 'road_edge') {
-          const nearest = this.engine.findNearestEdge(pos, 60);
+          const nearest = this.engine.findNearestEdge(pos, 60 * this.getMapUiScale());
           this.hoverEdgeId = nearest?.edge.id ?? null;
         } else {
           this.hoverEdgeId = null;

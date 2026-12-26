@@ -10,10 +10,18 @@ export type AiPersonality = 'expander' | 'raider' | 'turtle';
 
 export type EliteAffixId = 'iron_march' | 'swift_march' | 'shadow_mage' | 'fortified_wilds';
 
-export type BossId = 'obsidian_tyrant';
+export type FactionId = 'human' | 'elf' | 'orc' | 'undead';
+
+export type BossId = 'frost_queen' | 'void_lord' | 'obsidian_tyrant';
+
+export type SignatureSpellId =
+  | 'holy_shield'
+  | 'starfall_barrage'
+  | 'blood_fury'
+  | 'raise_dead';
 
 export type SpellId =
-  | 'holy_shield'
+  | SignatureSpellId
   | 'meteor'
   | 'frost_nova'
   | 'tailwind'
@@ -23,7 +31,7 @@ export type SpellId =
   | 'chain_lightning'
   | 'holy_heal';
 
-export type UniversalSpellId = Exclude<SpellId, 'holy_shield'>;
+export type UniversalSpellId = Exclude<SpellId, SignatureSpellId>;
 
 export type SpellTargetMode =
   | 'friendly_node'
@@ -74,7 +82,13 @@ export type RelicId =
   | 'twin_sigil'
   | 'siege_ram';
 
-export type TerrainTheme = 'meadow' | 'autumn' | 'highland';
+export type TerrainTheme =
+  | 'meadow'
+  | 'autumn'
+  | 'highland'
+  | 'boss_frost'
+  | 'boss_void'
+  | 'boss_obsidian';
 
 export interface Vec2 {
   x: number;
@@ -131,9 +145,10 @@ export interface NodeState {
   siegeRetaliateTimer: number;
   pulseTimer: number;
   hitFlash: number;
-  /** Phase 2C: Boss core & rune seal altar state */
+  /** Phase 2C/3: Boss core, Obsidian seal altar, and Void Rift anchor state */
   isBossCore?: boolean;
   isBossSealAltar?: boolean;
+  isBossAnchor?: boolean;
   bossShieldLayers?: number;
   bossMaxShieldLayers?: number;
   bossShieldLayerHp?: number;
@@ -173,6 +188,47 @@ export interface RoadHazardState {
   remaining: number;
   maxDuration: number;
   dps: number;
+}
+
+export interface FrozenRoadState {
+  id: number;
+  edgeId: string;
+  remaining: number;
+  maxDuration: number;
+}
+
+export interface VoidRiftState {
+  id: number;
+  x: number;
+  y: number;
+  edgeId: string;
+  targetNodeId: string;
+  chargeRemaining: number;
+  maxCharge: number;
+  spawnCount: number;
+}
+
+export interface ActiveAreaSpellState {
+  id: number;
+  spellId: 'starfall_barrage';
+  team: Exclude<TeamId, 'neutral'>;
+  x: number;
+  y: number;
+  radius: number;
+  remaining: number;
+  maxDuration: number;
+  dps: number;
+  tickTimer: number;
+}
+
+export interface DeathRecord {
+  x: number;
+  y: number;
+  edgeId: string;
+  fromNodeId: string;
+  toNodeId: string;
+  progress: number;
+  time: number;
 }
 
 export type SoldierMode = 'marching' | 'fighting' | 'sieging';
@@ -250,7 +306,7 @@ export interface ProjectileState {
 
 export interface PendingSpellEffect {
   id: number;
-  spellId: SpellId | 'shadow_rain' | 'boss_meteor';
+  spellId: SpellId | 'shadow_rain' | 'boss_meteor' | 'boss_blizzard';
   team: Exclude<TeamId, 'neutral'>;
   x: number;
   y: number;
@@ -258,6 +314,7 @@ export interface PendingSpellEffect {
   delay: number;
   maxDelay: number;
   targetNodeId?: string;
+  targetEdgeIds?: string[];
   soldierDamage?: number;
   castleDamage?: number;
   empowered?: boolean;
@@ -331,6 +388,7 @@ export interface MapNodeBlueprint {
   altarBuff?: AltarBuffType;
   isBossCore?: boolean;
   isBossSealAltar?: boolean;
+  isBossAnchor?: boolean;
 }
 
 export interface MapEdgeBlueprint {
@@ -346,6 +404,9 @@ export interface MapBlueprint {
   modeTag: string;
   description: string;
   theme: TerrainTheme;
+  /** Optional logical canvas size (defaults to 1280x720; larger 16:9 maps auto-fit without panning) */
+  width?: number;
+  height?: number;
   enemies: Array<{ team: 'enemy1' | 'enemy2'; personality: AiPersonality }>;
   nodes: MapNodeBlueprint[];
   edges: MapEdgeBlueprint[];
@@ -360,6 +421,8 @@ export interface BattleStats {
   nodesCaptured: number;
   spellsCast: number;
   upgradesDone: number;
+  allNodesOwned?: boolean;
+  bossDefeatedId?: BossId;
 }
 
 export interface BattleResult {

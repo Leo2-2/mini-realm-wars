@@ -7,28 +7,39 @@ import {
   FORTRESS_RETALIATION_BONUS,
   MAX_ACTIVE_SOLDIERS,
   NODE_CONFIG,
-  PLAYER_DEFENSE_BONUS,
-  PLAYER_UPGRADE_DISCOUNT,
   SOLDIER_SPAWN_INTERVAL,
   SPIRE_POWER_CAP,
   SUPPLY_BATCH_SIZE,
   SUPPLY_INTERVAL,
   SUPPLY_MIN_RESERVE,
   UNIT_STATS_BY_TEAM,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
 } from './constants';
+import {
+  EnemyFactionMap,
+  FactionDefinition,
+  getFactionDef,
+  getTeamVisualForFaction,
+  pickOpposingFactions,
+} from './factions';
 import { buildEdgeState, generateScenery, sampleQuadCurve } from './maps';
 import { applyMapVariant } from './mapVariants';
 import { createRelicRuntime, RelicRuntime } from './relics';
 import { BattleConfig } from './runTypes';
-import { getSpellDef, getSpellSpec, SIGNATURE_SPELL_ID } from './spells';
+import { getSpellDef, getSpellSpec, SIGNATURE_SPELL_BY_FACTION } from './spells';
 import {
+  ActiveAreaSpellState,
   BattleResult,
   BattleStats,
   BossId,
+  DeathRecord,
   DispatchStreamState,
   EdgeState,
   EliteAffixId,
   EnemyBoostConfig,
+  FactionId,
+  FrozenRoadState,
   MapBlueprint,
   NodeState,
   ParticleVfx,
@@ -42,8 +53,11 @@ import {
   SpellSlotState,
   SupplyLineState,
   TeamId,
+  UnitStatsTemplate,
   Vec2,
+  VoidRiftState,
 } from './types';
+import { getSpireVisualSpec, VfxSystem } from './vfx';
 
 export interface ThreatSummary {
   key: string;
@@ -65,6 +79,8 @@ const DEFAULT_ENEMY_BOOST: EnemyBoostConfig = {
 
 export class GameEngine {
   public map: MapBlueprint;
+  public worldWidth = WORLD_WIDTH;
+  public worldHeight = WORLD_HEIGHT;
   public mapCacheKey = '';
   public nodes: NodeState[] = [];
   public nodeMap = new Map<string, NodeState>();
@@ -78,11 +94,18 @@ export class GameEngine {
   public supplyLines: SupplyLineState[] = [];
   public roadBuffs: RoadBuffState[] = [];
   public roadHazards: RoadHazardState[] = [];
+  public frozenRoads: FrozenRoadState[] = [];
+  public voidRifts: VoidRiftState[] = [];
+  public activeAreaSpells: ActiveAreaSpellState[] = [];
+  public recentDeaths: DeathRecord[] = [];
   public projectiles: ProjectileState[] = [];
   public pendingSpells: PendingSpellEffect[] = [];
   public particles: ParticleVfx[] = [];
+  public vfx = new VfxSystem();
   public spells: SpellSlotState[] = [];
   public activeConfig: BattleConfig | null = null;
+  public playerFaction: FactionId = 'human';
+  public enemyFactions: EnemyFactionMap = {};
   public relics: RelicRuntime = createRelicRuntime([]);
   public enemyBoost: EnemyBoostConfig = { ...DEFAULT_ENEMY_BOOST };
   public eliteAffixes = new Set<EliteAffixId>();
@@ -90,10 +113,16 @@ export class GameEngine {
   public shadowRainTimer = 15;
   public bossMeteorTimer = 16;
   public bossDualSealTimer = 0;
+  public bossBlizzardTimer = 12;
+  public bossRiftTimer = 11;
   public pendingAnnouncement: string | null = null;
 
   public harvestHornTimer = 0;
   public harvestHornBonus = 0;
+  public bloodFuryTimer = 0;
+  public bloodFurySpeedBonus = 0;
+  public bloodFuryAttackBonus = 0;
+  private undeadDeathCounter = 0;
 
   public paused = false;
   public speedMult: 1 | 2 = 1;
@@ -117,8 +146,30 @@ export class GameEngine {
     this.reset(map);
   }
 
+  public getPlayerFactionDef(): FactionDefinition {
+    return getFactionDef(this.playerFaction);
+  }
+
+  public getTeamFaction(team: TeamId): FactionId | null {
+    if (team === 'player') return this.playerFaction;
+    if (team === 'enemy1' || team === 'enemy2') {
+      return this.enemyFactions[team] ?? null;
+    }
+    return null;
+  }
+
+  public getUnitStats(team: TeamId): UnitStatsTemplate {
+    if (team === 'player') {
+      return getFactionDef(this.playerFaction).unitStats;
+    }
+    if ((team === 'enemy1' || team === 'enemy2') && this.enemyFactions[team]) {
+      return getFactionDef(this.enemyFactions[team]!).unitStats;
+    }
+    return UNIT_STATS_BY_TEAM[team];
+  }
+
   public getUnitMaxHp(team: TeamId): number {
-    const base = UNIT_STATS_BY_TEAM[team].maxHp;
+    const base = this.getUnitStats(team).maxHp;
     if (team === 'enemy1' || team === 'enemy2') {
       return base * this.enemyBoost.hpAttackMult;
     }
@@ -126,7 +177,7 @@ export class GameEngine {
   }
 
   public getUnitAttack(team: TeamId): number {
-    const base = UNIT_STATS_BY_TEAM[team].attack;
+    const base = this.getUnitStats(team).attack;
     if (team === 'enemy1' || team === 'enemy2') {
       return base * this.enemyBoost.hpAttackMult;
     }
@@ -135,10 +186,16 @@ export class GameEngine {
 
   public getNodeCap(node: NodeState): number {
     if (node.isBossCore && node.team !== 'player') {
+      if (this.bossId === 'frost_queen') return 110;
+      if (this.bossId === 'void_lord') return 125;
       return 140;
     }
     const base = NODE_CONFIG[node.type].caps[node.level - 1];
     return node.team === 'player' ? base + this.relics.nodeCapBonus : base;
+  }
+
+  public isEdgeFrozen(edgeId: string): boolean {
+    return this.frozenRoads.some((fr) => fr.edgeId === edgeId && fr.remaining > 0);
   }
 
   public getBossCoreNode(): NodeState | null {
@@ -181,11 +238,21 @@ export class GameEngine {
   }
 
   public devTriggerBossMeteorNow(): boolean {
-    if (this.bossId !== 'obsidian_tyrant') return false;
     const bossCore = this.getBossCoreNode();
     if (!bossCore || bossCore.team === 'player') return false;
-    this.bossMeteorTimer = 0.01;
-    return true;
+    if (this.bossId === 'obsidian_tyrant') {
+      this.bossMeteorTimer = 0.01;
+      return true;
+    }
+    if (this.bossId === 'frost_queen') {
+      this.bossBlizzardTimer = 0.01;
+      return true;
+    }
+    if (this.bossId === 'void_lord') {
+      this.bossRiftTimer = 0.01;
+      return true;
+    }
+    return false;
   }
 
   public devShatterBossShieldNow(): boolean {
@@ -205,7 +272,10 @@ export class GameEngine {
 
   public getTowerRange(node: NodeState): number {
     const base = NODE_CONFIG.tower.towerRange![node.level - 1];
-    return node.team === 'player' ? base * this.relics.towerRangeMult : base;
+    if (node.team === 'player') {
+      return base * this.relics.towerRangeMult * this.getPlayerFactionDef().towerRangeMult;
+    }
+    return base;
   }
 
   public isNextSpellEmpowered(): boolean {
@@ -214,13 +284,40 @@ export class GameEngine {
 
   public reset(baseMap: MapBlueprint, config?: BattleConfig): void {
     this.activeConfig = config ?? null;
+    this.playerFaction = config?.faction ?? 'human';
     this.relics = createRelicRuntime(config?.relicIds ?? []);
     this.enemyBoost = config?.enemyBoost ? { ...config.enemyBoost } : { ...DEFAULT_ENEMY_BOOST };
     this.eliteAffixes = new Set<EliteAffixId>(config?.eliteAffixes ?? []);
-    this.bossId = config?.bossId ?? (baseMap.id === 'obsidian_citadel' ? 'obsidian_tyrant' : null);
+    this.bossId =
+      config?.bossId ??
+      (baseMap.id === 'obsidian_citadel'
+        ? 'obsidian_tyrant'
+        : baseMap.id === 'eternal_winter_keep'
+          ? 'frost_queen'
+          : baseMap.id === 'rift_throne'
+            ? 'void_lord'
+            : null);
+
+    // Non-boss stages randomize enemy factions excluding player's faction (Boss stages keep Boss army identity)
+    this.enemyFactions = {};
+    if (!this.bossId) {
+      const provided = (config?.enemyFactions ?? []).filter((f) => f !== this.playerFaction);
+      const needed = baseMap.enemies.length;
+      const resolved =
+        provided.length >= needed
+          ? provided.slice(0, needed)
+          : pickOpposingFactions(this.playerFaction, needed);
+      baseMap.enemies.forEach((e, idx) => {
+        if (resolved[idx]) {
+          this.enemyFactions[e.team] = resolved[idx];
+        }
+      });
+    }
     this.shadowRainTimer = 15;
     this.bossMeteorTimer = 16;
     this.bossDualSealTimer = 0;
+    this.bossBlizzardTimer = 12;
+    this.bossRiftTimer = 11;
     this.pendingAnnouncement = null;
 
     const variantMap = applyMapVariant(baseMap, config?.mapVariant);
@@ -229,8 +326,13 @@ export class GameEngine {
       personality: config?.enemyPersonalities?.[i] ?? e.personality,
     }));
     this.map = { ...variantMap, enemies: effectiveEnemies };
-    this.mapCacheKey = config?.mapVariant?.variantKey ?? `${this.map.id}_${this.map.theme}`;
+    this.worldWidth = this.map.width ?? WORLD_WIDTH;
+    this.worldHeight = this.map.height ?? WORLD_HEIGHT;
+    this.mapCacheKey =
+      config?.mapVariant?.variantKey ??
+      `${this.map.id}_${this.map.theme}_${this.worldWidth}x${this.worldHeight}`;
 
+    const isObsidianBoss = this.bossId === 'obsidian_tyrant';
     this.nodes = this.map.nodes.map((n) => {
       const isEnemy = n.team === 'enemy1' || n.team === 'enemy2';
       let startTroops = isEnemy ? n.troops + this.enemyBoost.startTroopBonus : n.troops;
@@ -257,10 +359,11 @@ export class GameEngine {
         hitFlash: 0,
         isBossCore: n.isBossCore,
         isBossSealAltar: n.isBossSealAltar,
-        bossShieldLayers: n.isBossCore ? 3 : undefined,
-        bossMaxShieldLayers: n.isBossCore ? 3 : undefined,
-        bossShieldLayerHp: n.isBossCore ? 300 : undefined,
-        bossShieldLayerMaxHp: n.isBossCore ? 300 : undefined,
+        isBossAnchor: n.isBossAnchor,
+        bossShieldLayers: n.isBossCore && isObsidianBoss ? 3 : undefined,
+        bossMaxShieldLayers: n.isBossCore && isObsidianBoss ? 3 : undefined,
+        bossShieldLayerHp: n.isBossCore && isObsidianBoss ? 300 : undefined,
+        bossShieldLayerMaxHp: n.isBossCore && isObsidianBoss ? 300 : undefined,
         bossSealClaimed: n.isBossSealAltar ? false : undefined,
       };
     });
@@ -277,23 +380,39 @@ export class GameEngine {
       this.adj.get(e.to)!.push({ to: e.from, edgeId: e.id, length: e.length });
     }
 
-    this.scenery = generateScenery(this.nodes, this.edges, this.mapCacheKey);
+    this.scenery = generateScenery(
+      this.nodes,
+      this.edges,
+      this.mapCacheKey,
+      this.worldWidth,
+      this.worldHeight
+    );
     this.soldiers = [];
     this.dispatchStreams = [];
     this.supplyLines = [];
     this.roadBuffs = [];
     this.roadHazards = [];
+    this.frozenRoads = [];
+    this.voidRifts = [];
+    this.activeAreaSpells = [];
+    this.recentDeaths = [];
     this.projectiles = [];
     this.pendingSpells = [];
     this.particles = [];
+    this.vfx.clear();
     this.poisonSlowTimers.clear();
     this.harvestHornTimer = 0;
     this.harvestHornBonus = 0;
+    this.bloodFuryTimer = 0;
+    this.bloodFurySpeedBonus = 0;
+    this.bloodFuryAttackBonus = 0;
+    this.undeadDeathCounter = 0;
 
+    const sigFallback = SIGNATURE_SPELL_BY_FACTION[this.playerFaction] ?? 'holy_shield';
     const equipped: SpellId[] =
       config?.equippedSpells && config.equippedSpells.length > 0
         ? config.equippedSpells
-        : [SIGNATURE_SPELL_ID, 'meteor'];
+        : [sigFallback, 'meteor'];
 
     this.spells = equipped.map((id) => {
       const def = getSpellDef(id);
@@ -585,6 +704,9 @@ export class GameEngine {
     }
     if (team === 'player') {
       mult *= this.relics.attackMult;
+      if (this.bloodFuryTimer > 0) {
+        mult *= 1 + this.bloodFuryAttackBonus;
+      }
     }
     return mult;
   }
@@ -598,9 +720,12 @@ export class GameEngine {
       }
     }
     if (team === 'player') {
-      mult *= this.relics.moveSpeedMult;
+      mult *= this.relics.moveSpeedMult * this.getPlayerFactionDef().moveSpeedMult;
       if (this.relics.hasBlitzStandard && this.stats.elapsed <= 45) {
         mult *= 1.25;
+      }
+      if (this.bloodFuryTimer > 0) {
+        mult *= 1 + this.bloodFurySpeedBonus;
       }
     } else if ((team === 'enemy1' || team === 'enemy2') && this.eliteAffixes.has('swift_march')) {
       mult *= 1.2;
@@ -666,11 +791,14 @@ export class GameEngine {
 
   public getNodeDefenseMult(node: NodeState): number {
     if (node.isBossCore && node.team !== 'player') {
+      if (this.bossId === 'frost_queen') return 1.65;
+      if (this.bossId === 'void_lord') return 1.7;
       return 1.8;
     }
     const base = NODE_CONFIG[node.type].defMults[node.level - 1];
     if (node.team === 'player') {
-      return base * (1 + PLAYER_DEFENSE_BONUS + this.relics.nodeDefenseBonus);
+      const facDef = this.getPlayerFactionDef().nodeDefenseBonus;
+      return base * (1 + facDef + this.relics.nodeDefenseBonus);
     }
     return base;
   }
@@ -679,8 +807,9 @@ export class GameEngine {
     if (node.type === 'altar' || node.level >= 3 || node.isBossCore) return 0;
     const base = NODE_CONFIG[node.type].upgradeCosts[node.level - 1];
     if (node.team === 'player') {
+      const facDiscount = this.getPlayerFactionDef().upgradeDiscount;
       const discounted = Math.ceil(
-        base * (1 - PLAYER_UPGRADE_DISCOUNT) * this.relics.upgradeDiscountMult
+        base * (1 - facDiscount) * this.relics.upgradeDiscountMult
       );
       return this.relics.upgradeDiscountMult < 1 ? Math.max(6, discounted) : discounted;
     }
@@ -708,6 +837,7 @@ export class GameEngine {
       sound.playUpgrade();
     }
     this.spawnRing(node.x, node.y, '#ffd84d', NODE_CONFIG[node.type].radius + 26, 0.48);
+    this.vfx.emitUpgrade(node.x, node.y, node.level, NODE_CONFIG[node.type].radius);
     this.spawnFloatText(node.x, node.y - 36, `★ Lv.${node.level}!`, '#ffe36e');
     return true;
   }
@@ -846,6 +976,14 @@ export class GameEngine {
     slot.cooldownRemaining = finalCd;
     this.stats.spellsCast++;
 
+    // Visual arcane empowerment beam from active friendly Spires to spell anchor
+    const activeSpires = this.nodes.filter(
+      (n) => n.team === 'player' && n.type === 'spire' && n.frozenTimer <= 0
+    );
+    if (activeSpires.length > 0) {
+      this.vfx.emitSpireEmpowerment(activeSpires, anchorPos, this.bossId);
+    }
+
     // L6: Twin Sigil counter progression
     if (this.relics.hasTwinSigil) {
       if (wasEmpowered) {
@@ -914,8 +1052,164 @@ export class GameEngine {
       node.pulseTimer = 0.45;
       this.finalizeSpellCast(slot, actualCd, { x: node.x, y: node.y }, empowered);
       sound.playSpell('holy_shield');
-      this.spawnRing(node.x, node.y, '#ffe066', 64, 0.55);
+      this.vfx.emitHolyShieldCast(node.x, node.y, NODE_CONFIG[node.type].radius);
       this.spawnFloatText(node.x, node.y - 42, `🛡 圣盾 +${recruit}`, '#ffeb7a');
+      return { ok: true };
+    }
+
+    if (spellId === 'starfall_barrage') {
+      const dur = (spec.duration ?? 4.0) * empMult;
+      const dps = (spec.barrageDps ?? 18) * empMult;
+      this.activeAreaSpells.push({
+        id: this.nextId++,
+        spellId: 'starfall_barrage',
+        team: 'player',
+        x: worldPos.x,
+        y: worldPos.y,
+        radius: slot.radius,
+        remaining: dur,
+        maxDuration: dur,
+        dps,
+        tickTimer: 0.05,
+      });
+      this.finalizeSpellCast(slot, actualCd, worldPos, empowered);
+      sound.playSpell('starfall_barrage');
+      this.spawnRing(worldPos.x, worldPos.y, '#52f5a8', slot.radius, 0.52);
+      this.spawnFloatText(
+        worldPos.x,
+        worldPos.y - 26,
+        `🌠 星陨箭雨 ${dur.toFixed(1).replace(/\.0$/, '')}s`,
+        '#9bffd0'
+      );
+      return { ok: true };
+    }
+
+    if (spellId === 'blood_fury') {
+      const dur = (spec.duration ?? 6.0) * empMult;
+      const spdBonus = (spec.speedBonus ?? 0.3) * (empowered ? 1.2 : 1);
+      const atkBonus = (spec.attackBonus ?? 0.35) * empMult;
+      this.bloodFuryTimer = Math.max(this.bloodFuryTimer, dur);
+      this.bloodFurySpeedBonus = Math.max(this.bloodFurySpeedBonus, spdBonus);
+      this.bloodFuryAttackBonus = Math.max(this.bloodFuryAttackBonus, atkBonus);
+
+      const anchor = this.nodes.find((n) => n.team === 'player') ?? { x: 640, y: 360 };
+      this.finalizeSpellCast(slot, actualCd, { x: anchor.x, y: anchor.y }, empowered);
+      sound.playSpell('blood_fury');
+      const furyNodes: NodeState[] = [];
+      for (const n of this.nodes) {
+        if (n.team === 'player') {
+          n.pulseTimer = 0.45;
+          furyNodes.push(n);
+        }
+      }
+      this.vfx.emitBloodFury(furyNodes);
+      this.spawnFloatText(
+        anchor.x,
+        anchor.y - 46,
+        `🔥 血怒战吼 攻+${Math.round(atkBonus * 100)}% 速+${Math.round(spdBonus * 100)}%`,
+        '#ff9d78'
+      );
+      return { ok: true };
+    }
+
+    if (spellId === 'raise_dead') {
+      const radius = spec.radius;
+      const minCount = spec.raiseMin ?? 6;
+      const maxCount = spec.raiseMax ?? 22;
+      const ratio = spec.raiseRatio ?? 0.6;
+      const now = this.stats.elapsed;
+      const nearbyDeaths = this.recentDeaths.filter(
+        (d) => now - d.time <= 12 && Math.hypot(d.x - worldPos.x, d.y - worldPos.y) <= radius + 16
+      );
+      const desired = Math.round(nearbyDeaths.length * ratio * empMult);
+      const spawnCount = Math.max(minCount, Math.min(maxCount, desired));
+
+      const targetEnemyNode = this.findNearestNonPlayerNode(worldPos);
+      const nearestEdgeHit = this.findNearestEdge(worldPos, 180);
+      const tpl = this.getUnitStats('player');
+      const unitHp = this.getUnitMaxHp('player');
+      const unitAtk = this.getUnitAttack('player');
+
+      let spawned = 0;
+      for (let i = 0; i < spawnCount; i++) {
+        if (this.soldiers.length >= MAX_ACTIVE_SOLDIERS) break;
+        const sampleDeath = nearbyDeaths.length > 0 ? nearbyDeaths[i % nearbyDeaths.length] : null;
+        const edge = sampleDeath
+          ? this.edgeMap.get(sampleDeath.edgeId) ?? nearestEdgeHit?.edge ?? this.edges[0]
+          : nearestEdgeHit?.edge ?? this.edges[0];
+        if (!edge) break;
+
+        let fromId = edge.from;
+        let toId = edge.to;
+        const nodeA = this.nodeMap.get(edge.from)!;
+        const nodeB = this.nodeMap.get(edge.to)!;
+        // Prefer pushing toward a non-player endpoint or toward the nearest enemy node
+        if (nodeA.team !== 'player' && nodeB.team === 'player') {
+          fromId = edge.to;
+          toId = edge.from;
+        } else if (nodeB.team !== 'player' && nodeA.team === 'player') {
+          fromId = edge.from;
+          toId = edge.to;
+        } else if (targetEnemyNode) {
+          const da = Math.hypot(nodeA.x - targetEnemyNode.x, nodeA.y - targetEnemyNode.y);
+          const db = Math.hypot(nodeB.x - targetEnemyNode.x, nodeB.y - targetEnemyNode.y);
+          if (da < db) {
+            fromId = edge.to;
+            toId = edge.from;
+          }
+        }
+
+        const baseT = sampleDeath
+          ? sampleDeath.fromNodeId === fromId
+            ? sampleDeath.progress
+            : 1 - sampleDeath.progress
+          : nearestEdgeHit
+            ? edge.from === fromId
+              ? nearestEdgeHit.t
+              : 1 - nearestEdgeHit.t
+            : 0.5;
+        const progress = Math.max(0.08, Math.min(0.92, baseT + (Math.random() - 0.5) * 0.14));
+
+        const routeRest =
+          targetEnemyNode && toId !== targetEnemyNode.id
+            ? (this.resolveDispatchRoute(toId, targetEnemyNode.id, 'player')?.route.slice(1) ?? [])
+            : [];
+
+        this.soldiers.push({
+          id: this.nextId++,
+          team: 'player',
+          edgeId: edge.id,
+          fromNodeId: fromId,
+          toNodeId: toId,
+          routeRest,
+          progress,
+          lateralOffset: (Math.random() - 0.5) * 12,
+          siegeAngle: 0,
+          mode: 'marching',
+          hp: unitHp,
+          maxHp: unitHp,
+          attack: unitAtk,
+          attackSpeed: tpl.attackSpeed,
+          attackCooldown: 0,
+          moveSpeed: tpl.moveSpeed,
+          meleeRange: tpl.meleeRange,
+          spawnAge: 0,
+          chargeUsed: false,
+          stunTimer: 0,
+          damageReductionTimer: 0,
+          phase: Math.random() * Math.PI * 2,
+          swingTimer: 0,
+          hitFlash: 0,
+          slowTimer: 0,
+          fromSupply: false,
+        });
+        spawned++;
+      }
+
+      this.finalizeSpellCast(slot, actualCd, worldPos, empowered);
+      sound.playSpell('raise_dead');
+      this.vfx.emitRaiseDead(worldPos.x, worldPos.y, radius);
+      this.spawnFloatText(worldPos.x, worldPos.y - 28, `☠ 亡者复苏 +${spawned} 骷髅`, '#dcb8ff');
       return { ok: true };
     }
 
@@ -953,7 +1247,7 @@ export class GameEngine {
       const durLabel = dur.toFixed(1).replace(/\.0$/, '');
       this.finalizeSpellCast(slot, actualCd, worldPos, empowered);
       sound.playSpell('frost_nova');
-      this.spawnRing(worldPos.x, worldPos.y, '#7ce3ff', slot.radius, 0.55);
+      this.vfx.emitFrostBurst(worldPos.x, worldPos.y, slot.radius, false);
 
       let affected = 0;
       for (const n of this.nodes) {
@@ -976,21 +1270,6 @@ export class GameEngine {
           }
         }
       }
-      for (let i = 0; i < 16; i++) {
-        const ang = (Math.PI * 2 * i) / 16;
-        const spd = 45 + Math.random() * 55;
-        this.particles.push({
-          x: worldPos.x,
-          y: worldPos.y,
-          vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd,
-          life: 0.65,
-          maxLife: 0.65,
-          size: 4 + Math.random() * 3,
-          color: '#ccf6ff',
-          kind: 'snow',
-        });
-      }
       if (affected === 0) {
         this.spawnFloatText(worldPos.x, worldPos.y - 16, '❄ 寒霜领域', '#b3f2ff');
       }
@@ -998,7 +1277,10 @@ export class GameEngine {
     }
 
     if (spellId === 'tailwind') {
-      const hit = this.findNearestEdge(worldPos, 68);
+      const hit = this.findNearestEdge(
+        worldPos,
+        Math.round(68 * Math.max(1, this.worldWidth / WORLD_WIDTH))
+      );
       if (!hit) {
         return { ok: false, msg: '请点击任意道路释放疾风顺行' };
       }
@@ -1023,13 +1305,16 @@ export class GameEngine {
 
       this.finalizeSpellCast(slot, actualCd, mid, empowered);
       sound.playSpell('tailwind');
-      this.spawnRing(mid.x, mid.y, '#4de3c1', 64, 0.5);
+      this.vfx.emitTailwindCast(mid.x, mid.y, Math.atan2(b.y - a.y, b.x - a.x));
       this.spawnFloatText(mid.x, mid.y - 24, `🌪 疾风顺行 ${dur.toFixed(1).replace(/\.0$/, '')}s`, '#8ffce0');
       return { ok: true };
     }
 
     if (spellId === 'thorns') {
-      const hit = this.findNearestEdge(worldPos, 68);
+      const hit = this.findNearestEdge(
+        worldPos,
+        Math.round(68 * Math.max(1, this.worldWidth / WORLD_WIDTH))
+      );
       if (!hit) {
         return { ok: false, msg: '请点击任意道路中段立起荆棘路障' };
       }
@@ -1105,7 +1390,8 @@ export class GameEngine {
         dst.pulseTimer = 0.45;
       } else {
         // Lv.3 airborne drop onto neutral node: spawn besieging ring directly around target!
-        const tpl = UNIT_STATS_BY_TEAM.player;
+        const tpl = this.getUnitStats('player');
+        const unitAtk = this.getUnitAttack('player');
         const fallbackEdge = this.edges[0]?.id ?? '';
         for (let i = 0; i < sendCount; i++) {
           const angle = (Math.PI * 2 * i) / Math.max(1, sendCount);
@@ -1122,7 +1408,7 @@ export class GameEngine {
             mode: 'sieging',
             hp: unitHp,
             maxHp: unitHp,
-            attack: tpl.attack,
+            attack: unitAtk,
             attackSpeed: tpl.attackSpeed,
             attackCooldown: 0.08 + (i % 4) * 0.05,
             moveSpeed: tpl.moveSpeed,
@@ -1143,21 +1429,7 @@ export class GameEngine {
       this.stats.playerSent += sendCount;
       this.finalizeSpellCast(slot, actualCd, { x: dst.x, y: dst.y }, empowered);
       sound.playSpell('void_teleport');
-      this.particles.push({
-        x: src.x,
-        y: src.y,
-        tx: dst.x,
-        ty: dst.y,
-        vx: 0,
-        vy: 0,
-        life: 0.55,
-        maxLife: 0.55,
-        size: 7,
-        color: '#c98aff',
-        kind: 'teleport_beam',
-      });
-      this.spawnRing(src.x, src.y, '#b472ff', 58, 0.48);
-      this.spawnRing(dst.x, dst.y, '#d6a4ff', 72, 0.55);
+      this.vfx.emitVoidTeleport(src.x, src.y, dst.x, dst.y);
       this.spawnFloatText(dst.x, dst.y - 42, `🌀 虚空空降 +${sendCount} 兵`, '#e2b8ff');
       return { ok: true };
     }
@@ -1172,12 +1444,14 @@ export class GameEngine {
       this.finalizeSpellCast(slot, actualCd, { x: anchor.x, y: anchor.y }, empowered);
       sound.playSpell('harvest_horn');
 
+      const prodNodes: NodeState[] = [];
       for (const n of this.nodes) {
         if (n.team === 'player' && NODE_CONFIG[n.type].prodRates[n.level - 1] > 0) {
           n.pulseTimer = 0.45;
-          this.spawnRing(n.x, n.y, '#ffbe3d', 62, 0.55);
+          prodNodes.push(n);
         }
       }
+      this.vfx.emitHarvestHorn(prodNodes, { x: anchor.x, y: anchor.y });
       this.spawnFloatText(
         anchor.x,
         anchor.y - 44,
@@ -1210,6 +1484,7 @@ export class GameEngine {
         (spec.stunDuration ?? 1.0) * (empowered ? 1.25 : 1) * (1 + spirePower * 0.5);
 
       const hitIds = new Set<number>();
+      const chainHops: Array<{ from: Vec2; to: Vec2 }> = [];
       let curr: SoldierState | null = firstTarget;
       let prevPos = { x: worldPos.x, y: worldPos.y };
       let hits = 0;
@@ -1218,19 +1493,7 @@ export class GameEngine {
       while (curr && hits < maxBounces) {
         hitIds.add(curr.id);
         const cp = this.getSoldierPosition(curr);
-        this.particles.push({
-          x: prevPos.x,
-          y: prevPos.y,
-          tx: cp.x,
-          ty: cp.y,
-          vx: 0,
-          vy: 0,
-          life: 0.32,
-          maxLife: 0.32,
-          size: empowered ? 4.5 : 3.2,
-          color: '#7cd4ff',
-          kind: 'lightning_arc',
-        });
+        chainHops.push({ from: prevPos, to: cp });
 
         curr.hp -= dmg;
         curr.hitFlash = 0.22;
@@ -1259,6 +1522,7 @@ export class GameEngine {
 
       this.finalizeSpellCast(slot, actualCd, worldPos, empowered);
       sound.playSpell('chain_lightning');
+      this.vfx.emitLightningChain(chainHops, empowered);
       this.spawnRing(worldPos.x, worldPos.y, '#7cd4ff', 58, 0.42);
       this.spawnFloatText(
         worldPos.x,
@@ -1274,7 +1538,7 @@ export class GameEngine {
       const nodeHeal = Math.round((spec.nodeHealTroops ?? 4) * empMult);
       this.finalizeSpellCast(slot, actualCd, worldPos, empowered);
       sound.playSpell('holy_heal');
-      this.spawnRing(worldPos.x, worldPos.y, '#7ef2a6', slot.radius, 0.58);
+      this.vfx.emitHolyHeal(worldPos.x, worldPos.y, slot.radius);
 
       let healedSoldiers = 0;
       for (const s of this.soldiers) {
@@ -1422,8 +1686,21 @@ export class GameEngine {
       this.harvestHornTimer = Math.max(0, this.harvestHornTimer - dt);
       if (this.harvestHornTimer <= 0) this.harvestHornBonus = 0;
     }
+    if (this.bloodFuryTimer > 0) {
+      this.bloodFuryTimer = Math.max(0, this.bloodFuryTimer - dt);
+      if (this.bloodFuryTimer <= 0) {
+        this.bloodFurySpeedBonus = 0;
+        this.bloodFuryAttackBonus = 0;
+      }
+    }
+
+    // Prune death memory older than 14 seconds (used by Undead Raise Dead)
+    while (this.recentDeaths.length > 0 && this.stats.elapsed - this.recentDeaths[0].time > 14) {
+      this.recentDeaths.shift();
+    }
 
     this.updateSpells(dt);
+    this.updateActiveAreaSpells(dt);
     this.updateEliteAffixes(dt);
     this.updateBossMechanics(dt);
     this.updateRoadEffects(dt);
@@ -1435,7 +1712,125 @@ export class GameEngine {
     this.updateTowers(dt);
     this.updateProjectiles(dt);
     this.updateParticles(dt);
+    this.vfx.step(dt);
     this.checkVictory();
+  }
+
+  private findNearestNonPlayerNode(pos: Vec2): NodeState | null {
+    let best: NodeState | null = null;
+    let bestD = Infinity;
+    for (const n of this.nodes) {
+      if (n.team === 'player') continue;
+      const d = Math.hypot(n.x - pos.x, n.y - pos.y);
+      if (d < bestD) {
+        bestD = d;
+        best = n;
+      }
+    }
+    return best;
+  }
+
+  private recordSoldierDeath(s: SoldierState, spawnedOut?: SoldierState[]): void {
+    const pos = this.getSoldierPosition(s);
+    this.recentDeaths.push({
+      x: pos.x,
+      y: pos.y,
+      edgeId: s.edgeId,
+      fromNodeId: s.fromNodeId,
+      toNodeId: s.toNodeId,
+      progress: s.progress,
+      time: this.stats.elapsed,
+    });
+
+    // Undead Legion passive: every 3 deaths of ANY team raises 1 player skeleton on the spot!
+    const necroThreshold = this.getPlayerFactionDef().necromancyPerDeaths;
+    if (necroThreshold > 0) {
+      this.undeadDeathCounter += 1;
+      if (this.undeadDeathCounter >= necroThreshold) {
+        this.undeadDeathCounter = 0;
+        if (this.soldiers.length + (spawnedOut?.length ?? 0) < MAX_ACTIVE_SOLDIERS) {
+          const tpl = this.getUnitStats('player');
+          const unitHp = this.getUnitMaxHp('player');
+          const unitAtk = this.getUnitAttack('player');
+          const edge = this.edgeMap.get(s.edgeId) ?? this.edges[0];
+          if (edge) {
+            const targetEnemy = this.findNearestNonPlayerNode(pos);
+            let fromId = s.fromNodeId;
+            let toId = s.toNodeId;
+            let progress = s.progress;
+            // If dead unit was an enemy marching toward player, flip raised skeleton back toward the enemy!
+            if (s.team !== 'player') {
+              fromId = s.toNodeId;
+              toId = s.fromNodeId;
+              progress = 1 - s.progress;
+            }
+            const routeRest =
+              targetEnemy && toId !== targetEnemy.id
+                ? (this.resolveDispatchRoute(toId, targetEnemy.id, 'player')?.route.slice(1) ?? [])
+                : [];
+            const skel: SoldierState = {
+              id: this.nextId++,
+              team: 'player',
+              edgeId: edge.id,
+              fromNodeId: fromId,
+              toNodeId: toId,
+              routeRest,
+              progress: Math.max(0.05, Math.min(0.95, progress)),
+              lateralOffset: (Math.random() - 0.5) * 10,
+              siegeAngle: s.siegeAngle,
+              mode: s.mode === 'sieging' && this.nodeMap.get(toId)?.team !== 'player' ? 'sieging' : 'marching',
+              hp: unitHp,
+              maxHp: unitHp,
+              attack: unitAtk,
+              attackSpeed: tpl.attackSpeed,
+              attackCooldown: 0.15,
+              moveSpeed: tpl.moveSpeed,
+              meleeRange: tpl.meleeRange,
+              spawnAge: 0,
+              chargeUsed: false,
+              stunTimer: 0,
+              damageReductionTimer: 0,
+              phase: Math.random() * Math.PI * 2,
+              swingTimer: 0,
+              hitFlash: 0,
+              slowTimer: 0,
+              fromSupply: false,
+            };
+            if (spawnedOut) spawnedOut.push(skel);
+            else this.soldiers.push(skel);
+            this.vfx.emitNecroPassiveRaise(pos.x, pos.y);
+          }
+        }
+      }
+    }
+  }
+
+  private updateActiveAreaSpells(dt: number): void {
+    for (let i = this.activeAreaSpells.length - 1; i >= 0; i--) {
+      const a = this.activeAreaSpells[i];
+      a.remaining -= dt;
+      a.tickTimer -= dt;
+      if (a.tickTimer <= 0) {
+        a.tickTimer += 0.25;
+        const dmg = a.dps * 0.25;
+        for (const s of this.soldiers) {
+          if (s.team === a.team || s.hp <= 0) continue;
+          const pos = this.getSoldierPosition(s);
+          if (Math.hypot(pos.x - a.x, pos.y - a.y) <= a.radius + 10) {
+            s.hp -= dmg;
+            s.hitFlash = 0.14;
+            if (s.hp <= 0 && a.team === 'player') {
+              this.stats.roadClashKills += 1;
+            }
+          }
+        }
+        // Dedicated emerald-gold Starfall falling light arrows (decoupled from lightning_arc)
+        this.vfx.emitStarfallVolley(a.x, a.y, a.radius);
+      }
+      if (a.remaining <= 0) {
+        this.activeAreaSpells.splice(i, 1);
+      }
+    }
   }
 
   private updateRoadEffects(dt: number): void {
@@ -1449,6 +1844,12 @@ export class GameEngine {
       this.roadHazards[i].remaining -= dt;
       if (this.roadHazards[i].remaining <= 0 || this.roadHazards[i].hp <= 0) {
         this.roadHazards.splice(i, 1);
+      }
+    }
+    for (let i = this.frozenRoads.length - 1; i >= 0; i--) {
+      this.frozenRoads[i].remaining -= dt;
+      if (this.frozenRoads[i].remaining <= 0) {
+        this.frozenRoads.splice(i, 1);
       }
     }
   }
@@ -1477,6 +1878,8 @@ export class GameEngine {
       this.detonateShadowRain(p);
     } else if (p.spellId === 'boss_meteor') {
       this.detonateBossMeteor(p);
+    } else if (p.spellId === 'boss_blizzard') {
+      this.detonateBossBlizzard(p);
     }
   }
 
@@ -1527,22 +1930,7 @@ export class GameEngine {
 
   private detonateShadowRain(p: PendingSpellEffect): void {
     sound.playSpell('chain_lightning');
-    this.spawnRing(p.x, p.y, '#a955ff', p.radius, 0.52);
-    for (let i = 0; i < 18; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * p.radius * 0.85;
-      this.particles.push({
-        x: p.x + Math.cos(a) * r,
-        y: p.y + Math.sin(a) * r,
-        vx: (Math.random() - 0.5) * 40,
-        vy: -30 - Math.random() * 40,
-        life: 0.42,
-        maxLife: 0.42,
-        size: 5.5,
-        color: i % 2 === 0 ? '#c378ff' : '#ff4d8d',
-        kind: 'spark',
-      });
-    }
+    this.vfx.emitShadowRainImpact(p.x, p.y, p.radius);
 
     const baseDmg = p.soldierDamage ?? 28;
     let hits = 0;
@@ -1569,9 +1957,20 @@ export class GameEngine {
   }
 
   private updateBossMechanics(dt: number): void {
-    if (this.bossId !== 'obsidian_tyrant') return;
     const bossCore = this.getBossCoreNode();
     if (!bossCore || bossCore.team === 'player') return;
+
+    if (this.bossId === 'frost_queen') {
+      this.updateFrostQueenMechanics(dt, bossCore);
+      return;
+    }
+
+    if (this.bossId === 'void_lord') {
+      this.updateVoidLordMechanics(dt, bossCore);
+      return;
+    }
+
+    if (this.bossId !== 'obsidian_tyrant') return;
 
     // Dual Rune Seal Altar resonance: holding both seal altars simultaneously shatters final shield layer
     if ((bossCore.bossShieldLayers ?? 0) > 0) {
@@ -1600,6 +1999,7 @@ export class GameEngine {
           bossCore.pulseTimer = 0.5;
           sound.playSpell('meteor');
           this.spawnRing(bossCore.x, bossCore.y, '#ffbe3d', 86, 0.65);
+          this.vfx.emitBossShieldShatter(bossCore.x, bossCore.y, NODE_CONFIG[bossCore.type].radius, 0);
           this.spawnFloatText(bossCore.x, bossCore.y - 52, '⚡ 双坛共鸣 · 黑曜护盾粉碎!', '#ffe47a');
           this.pendingAnnouncement = '⚡ 南北双符文祭坛共鸣！黑曜护盾彻底粉碎，熔岩魔堡已失去庇护！';
         }
@@ -1640,24 +2040,226 @@ export class GameEngine {
     }
   }
 
-  private detonateBossMeteor(p: PendingSpellEffect): void {
-    sound.playSpell('meteor');
-    this.spawnRing(p.x, p.y, '#ff3d1f', p.radius + 10, 0.62);
-    for (let i = 0; i < 28; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 45 + Math.random() * 165;
+  private updateFrostQueenMechanics(dt: number, bossCore: NodeState): void {
+    if (bossCore.frozenTimer > 0) return;
+    this.bossBlizzardTimer -= dt;
+    if (this.bossBlizzardTimer > 0) return;
+
+    this.bossBlizzardTimer = 20;
+    // Choose 1-2 main non-shortcut roads (preferring roads with marching player troops or central choke roads)
+    const candidateEdges = this.edges.filter((e) => !e.isShortcut);
+    if (candidateEdges.length === 0) return;
+
+    const scored = candidateEdges.map((e) => {
+      const a = this.nodeMap.get(e.from)!;
+      const b = this.nodeMap.get(e.to)!;
+      const mid = sampleQuadCurve(a, { x: e.cx, y: e.cy }, b, 0.5);
+      const playerCount = this.soldiers.filter(
+        (s) => s.team === 'player' && s.hp > 0 && s.edgeId === e.id
+      ).length;
+      const centralScore = Math.max(0, 1 - Math.abs(mid.x - 640) / 560) * 3;
+      const alreadyFrozen = this.isEdgeFrozen(e.id) ? -5 : 0;
+      return { edge: e, mid, score: playerCount * 2.5 + centralScore + alreadyFrozen + Math.random() * 1.4 };
+    });
+    scored.sort((x, y) => y.score - x.score);
+    const chosen = scored.slice(0, Math.min(2, scored.length));
+    const anchor = chosen[0].mid;
+
+    this.pendingSpells.push({
+      id: this.nextId++,
+      spellId: 'boss_blizzard',
+      team: 'enemy1',
+      x: anchor.x,
+      y: anchor.y,
+      radius: 95,
+      delay: 2.0,
+      maxDelay: 2.0,
+      targetEdgeIds: chosen.map((c) => c.edge.id),
+    });
+    this.spawnFloatText(bossCore.x, bossCore.y - 52, '❄ 暴风雪降临 (2.0s)!', '#9ef0ff');
+    this.pendingAnnouncement = '❄ 霜语女王吟唱【暴风雪】！2 秒后冻结主干道 6 秒，善用侧翼近道或疾风破冰！';
+  }
+
+  private detonateBossBlizzard(p: PendingSpellEffect): void {
+    sound.playSpell('frost_nova');
+    const edgeIds = p.targetEdgeIds ?? [];
+    for (const eid of edgeIds) {
+      this.frozenRoads = this.frozenRoads.filter((fr) => fr.edgeId !== eid);
+      this.frozenRoads.push({
+        id: this.nextId++,
+        edgeId: eid,
+        remaining: 6.0,
+        maxDuration: 6.0,
+      });
+      const edge = this.edgeMap.get(eid);
+      if (edge) {
+        const a = this.nodeMap.get(edge.from);
+        const b = this.nodeMap.get(edge.to);
+        if (a && b) {
+          const mid = sampleQuadCurve(a, { x: edge.cx, y: edge.cy }, b, 0.5);
+          this.vfx.emitFrostBurst(mid.x, mid.y, 76, true);
+        }
+      }
+    }
+    this.pendingAnnouncement = '❄ 暴风雪封锁主干道（6 秒）：我军减速 55%，敌方冰雪军团免疫！';
+  }
+
+  private triggerVoidAnchorBacklash(bossCore: NodeState, anchors: NodeState[]): void {
+    this.voidRifts = [];
+    this.bossRiftTimer = 24;
+    for (const a of anchors) {
       this.particles.push({
-        x: p.x,
-        y: p.y,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        life: 0.5 + Math.random() * 0.25,
-        maxLife: 0.75,
-        size: 6 + Math.random() * 6,
-        color: i % 2 === 0 ? '#ff6f26' : '#ff2e2e',
-        kind: 'spark',
+        x: a.x,
+        y: a.y,
+        tx: bossCore.x,
+        ty: bossCore.y,
+        vx: 0,
+        vy: 0,
+        life: 0.7,
+        maxLife: 0.7,
+        size: 8.5,
+        color: '#d28aff',
+        kind: 'teleport_beam',
       });
     }
+    sound.playSpell('void_teleport');
+    const eUnitHp = this.getUnitMaxHp(bossCore.team);
+    const removable = Math.max(0, bossCore.garrisonHp - eUnitHp);
+    const backlashDmg = Math.min(removable, 220);
+    if (backlashDmg > 0) {
+      const prev = this.getNodeDisplayTroops(bossCore);
+      bossCore.garrisonHp -= backlashDmg;
+      this.syncNodeTroops(bossCore);
+      bossCore.hitFlash = 0.35;
+      const lost = Math.max(1, prev - this.getNodeDisplayTroops(bossCore));
+      this.spawnFloatText(bossCore.x, bossCore.y - 52, `⚡ 双锚点反噬 -${lost} 兵!`, '#e4b8ff');
+    }
+    bossCore.frozenTimer = Math.max(bossCore.frozenTimer, 3.5);
+    this.spawnRing(bossCore.x, bossCore.y, '#c97cff', 84, 0.65);
+    this.pendingAnnouncement = '⚡ 南北双虚空锚点共鸣关闭裂隙！反噬重创裂隙王座并冻结 3.5 秒！';
+  }
+
+  private updateVoidLordMechanics(dt: number, bossCore: NodeState): void {
+    const anchors = this.nodes.filter((n) => n.isBossAnchor);
+    const playerAnchors = anchors.filter((n) => n.team === 'player');
+
+    // Update active charging Void Rifts
+    for (let i = this.voidRifts.length - 1; i >= 0; i--) {
+      const rift = this.voidRifts[i];
+      if (anchors.length >= 2 && playerAnchors.length >= 2) {
+        this.triggerVoidAnchorBacklash(bossCore, playerAnchors);
+        return;
+      }
+      rift.chargeRemaining -= dt;
+      if (rift.chargeRemaining <= 0) {
+        this.voidRifts.splice(i, 1);
+        this.eruptVoidRift(rift);
+      }
+    }
+
+    if (bossCore.frozenTimer > 0) return;
+    this.bossRiftTimer -= dt;
+    if (this.bossRiftTimer > 0) return;
+
+    if (anchors.length >= 2 && playerAnchors.length >= 2) {
+      this.triggerVoidAnchorBacklash(bossCore, playerAnchors);
+      return;
+    }
+
+    // Spawn a charging Void Rift on a central road targeting nearest player node
+    const playerNodes = this.nodes.filter((n) => n.team === 'player');
+    if (playerNodes.length === 0) {
+      this.bossRiftTimer = 4;
+      return;
+    }
+    const centerNode = this.nodeMap.get('m_center') ?? this.nodes[Math.floor(this.nodes.length / 2)];
+    playerNodes.sort(
+      (a, b) =>
+        Math.hypot(a.x - centerNode.x, a.y - centerNode.y) -
+        Math.hypot(b.x - centerNode.x, b.y - centerNode.y)
+    );
+    const targetNode = playerNodes[0];
+
+    // Find an edge connected to targetNode or nearest to center
+    const connectedEdges = this.edges.filter(
+      (e) => e.from === targetNode.id || e.to === targetNode.id
+    );
+    const riftEdge =
+      connectedEdges.length > 0
+        ? connectedEdges[Math.floor(Math.random() * connectedEdges.length)]
+        : this.edges[0];
+    const ea = this.nodeMap.get(riftEdge.from)!;
+    const eb = this.nodeMap.get(riftEdge.to)!;
+    const riftPos = sampleQuadCurve(ea, { x: riftEdge.cx, y: riftEdge.cy }, eb, 0.5);
+    const spawnCount = playerAnchors.length === 1 ? 5 : 10;
+
+    this.bossRiftTimer = 18;
+    this.voidRifts.push({
+      id: this.nextId++,
+      x: riftPos.x,
+      y: riftPos.y,
+      edgeId: riftEdge.id,
+      targetNodeId: targetNode.id,
+      chargeRemaining: 3.0,
+      maxCharge: 3.0,
+      spawnCount,
+    });
+    sound.playSpell('void_teleport');
+    this.spawnRing(riftPos.x, riftPos.y, '#c26bff', 66, 0.55);
+    this.spawnFloatText(riftPos.x, riftPos.y - 30, `🌀 虚空裂隙充能 (3s · ${spawnCount}兵)`, '#e2b0ff');
+    this.pendingAnnouncement = `🌀 虚空裂隙正在充能！3 秒后涌出 ${spawnCount} 名虚空突袭兵（占领双锚点可关闭并反噬）！`;
+  }
+
+  private eruptVoidRift(rift: VoidRiftState): void {
+    const edge = this.edgeMap.get(rift.edgeId);
+    if (!edge) return;
+    const fromId = edge.from === rift.targetNodeId ? edge.to : edge.from;
+    const toId = rift.targetNodeId;
+    const tpl = this.getUnitStats('enemy1');
+    const unitHp = this.getUnitMaxHp('enemy1');
+    const unitAtk = this.getUnitAttack('enemy1');
+
+    let spawned = 0;
+    for (let i = 0; i < rift.spawnCount; i++) {
+      if (this.soldiers.length >= MAX_ACTIVE_SOLDIERS) break;
+      this.soldiers.push({
+        id: this.nextId++,
+        team: 'enemy1',
+        edgeId: edge.id,
+        fromNodeId: fromId,
+        toNodeId: toId,
+        routeRest: [],
+        progress: Math.max(0.25, Math.min(0.75, 0.5 + (Math.random() - 0.5) * 0.12)),
+        lateralOffset: (Math.random() - 0.5) * 12,
+        siegeAngle: 0,
+        mode: 'marching',
+        hp: unitHp,
+        maxHp: unitHp,
+        attack: unitAtk,
+        attackSpeed: tpl.attackSpeed,
+        attackCooldown: 0,
+        moveSpeed: tpl.moveSpeed,
+        meleeRange: tpl.meleeRange,
+        spawnAge: 0,
+        chargeUsed: false,
+        stunTimer: 0,
+        damageReductionTimer: 0,
+        phase: Math.random() * Math.PI * 2,
+        swingTimer: 0,
+        hitFlash: 0,
+        slowTimer: 0,
+        fromSupply: false,
+      });
+      spawned++;
+    }
+    sound.playSpell('void_teleport');
+    this.vfx.emitVoidRiftErupt(rift.x, rift.y);
+    this.spawnFloatText(rift.x, rift.y - 24, `🌀 虚空突袭涌出 ${spawned} 兵!`, '#df9eff');
+  }
+
+  private detonateBossMeteor(p: PendingSpellEffect): void {
+    sound.playSpell('meteor');
+    this.vfx.emitMeteorImpact(p.x, p.y, p.radius, true);
 
     const soldierDmg = p.soldierDamage ?? 55;
     let kills = 0;
@@ -1727,6 +2329,12 @@ export class GameEngine {
 
     sound.playSpell('meteor');
     this.spawnRing(bossCore.x, bossCore.y, '#ff9a36', 82, 0.58);
+    this.vfx.emitBossShieldShatter(
+      bossCore.x,
+      bossCore.y,
+      NODE_CONFIG[bossCore.type].radius,
+      nextLayers
+    );
     for (let i = 0; i < 18; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 50 + Math.random() * 110;
@@ -1774,22 +2382,7 @@ export class GameEngine {
 
   private detonateMeteor(p: PendingSpellEffect): void {
     sound.playSpell('meteor');
-    this.spawnRing(p.x, p.y, '#ff6e2b', p.radius, 0.52);
-    for (let i = 0; i < 22; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 40 + Math.random() * 140;
-      this.particles.push({
-        x: p.x,
-        y: p.y,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        life: 0.45 + Math.random() * 0.25,
-        maxLife: 0.7,
-        size: 5 + Math.random() * 6,
-        color: i % 2 === 0 ? '#ff9d2e' : '#ff472b',
-        kind: 'spark',
-      });
-    }
+    this.vfx.emitMeteorImpact(p.x, p.y, p.radius, false);
 
     const soldierDmg = p.soldierDamage ?? 45;
     let kills = 0;
@@ -1851,7 +2444,14 @@ export class GameEngine {
 
       if (n.team === 'neutral' || n.frozenTimer > 0) continue;
       const cfg = NODE_CONFIG[n.type];
-      const baseRate = n.isBossCore && n.team !== 'player' ? 1.85 : cfg.prodRates[n.level - 1];
+      const baseRate =
+        n.isBossCore && n.team !== 'player'
+          ? this.bossId === 'frost_queen'
+            ? 1.45
+            : this.bossId === 'void_lord'
+              ? 1.6
+              : 1.85
+          : cfg.prodRates[n.level - 1];
       let rate = baseRate * this.getTeamProdMult(n.team);
       if (
         n.team === 'player' &&
@@ -1917,7 +2517,7 @@ export class GameEngine {
       while (st.spawnTimer <= 0 && st.remaining > 0) {
         if (this.soldiers.length >= MAX_ACTIVE_SOLDIERS) break;
 
-        const tpl = UNIT_STATS_BY_TEAM[st.team];
+        const tpl = this.getUnitStats(st.team);
         const unitMaxHp = this.getUnitMaxHp(st.team);
         const unitAtk = this.getUnitAttack(st.team);
         const lanePattern = [0, -4.5, 4.5];
@@ -2087,6 +2687,11 @@ export class GameEngine {
 
             let dmg = s.attack * this.getTeamAttackMult(s.team);
 
+            // Orc faction passive: +25% road clash combat power!
+            if (s.team === 'player') {
+              dmg *= this.getPlayerFactionDef().roadClashAttackMult;
+            }
+
             // Tailwind Lv.3 road attack bonus
             const roadBuff = this.getActiveRoadBuff(edgeId, s.team);
             if (roadBuff && roadBuff.attackBonus > 0) {
@@ -2094,6 +2699,7 @@ export class GameEngine {
             }
 
             // R1: Charge Horn (2.0x burst on first melee swing within 3.0s of leaving castle)
+            let isChargeCrit = false;
             if (
               s.team === 'player' &&
               this.relics.hasChargeHorn &&
@@ -2101,42 +2707,31 @@ export class GameEngine {
               s.spawnAge <= 3.0
             ) {
               s.chargeUsed = true;
+              isChargeCrit = true;
               dmg *= 2.0;
               const sp = this.getSoldierPosition(s);
-              this.particles.push({
-                x: sp.x,
-                y: sp.y - 6,
-                vx: 0,
-                vy: -22,
-                life: 0.28,
-                maxLife: 0.28,
-                size: 11,
-                color: '#ffdf4d',
-                kind: 'sword_clash',
-                rotation: 0.4,
-              });
+              const ep = this.getSoldierPosition(bestEnemy);
+              this.vfx.emitSlash(
+                (sp.x + ep.x) * 0.5,
+                (sp.y + ep.y) * 0.5 - 5,
+                Math.atan2(ep.y - sp.y, ep.x - sp.x),
+                { kind: 'crit' }
+              );
             }
 
             const finalDmg = dmg * this.getSoldierIncomingDamageMult(bestEnemy, true);
             bestEnemy.hp -= finalDmg;
             bestEnemy.hitFlash = 0.14;
 
-            if (Math.random() < 0.48) {
+            if (!isChargeCrit && Math.random() < 0.52) {
               const p1 = this.getSoldierPosition(s);
               const p2 = this.getSoldierPosition(bestEnemy);
-              const mx = (p1.x + p2.x) / 2;
-              const my = (p1.y + p2.y) / 2;
-              this.particles.push({
-                x: mx + (Math.random() - 0.5) * 6,
-                y: my - 4 + (Math.random() - 0.5) * 6,
-                vx: (Math.random() - 0.5) * 26,
-                vy: -14 - Math.random() * 18,
-                life: 0.2,
-                maxLife: 0.2,
-                size: 8.5,
-                color: '#ffe14d',
-                kind: 'sword_clash',
-                rotation: Math.random() * Math.PI,
+              const mx = (p1.x + p2.x) * 0.5;
+              const my = (p1.y + p2.y) * 0.5;
+              const slashAng = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+              const isBloodFury = s.team === 'player' && this.bloodFuryTimer > 0;
+              this.vfx.emitSlash(mx, my - 5, slashAng, {
+                kind: isBloodFury ? 'blood_fury' : 'melee',
               });
             }
             if (this.clashSoundCooldown <= 0) {
@@ -2156,8 +2751,9 @@ export class GameEngine {
                     this.relics.reaperKillCounter % 5 === 0 &&
                     this.soldiers.length + newlySpawnedReapers.length < MAX_ACTIVE_SOLDIERS
                   ) {
-                    const tpl = UNIT_STATS_BY_TEAM.player;
+                    const tpl = this.getUnitStats('player');
                     const unitMaxHp = this.getUnitMaxHp('player');
+                    const unitAtk = this.getUnitAttack('player');
                     newlySpawnedReapers.push({
                       id: this.nextId++,
                       team: 'player',
@@ -2171,7 +2767,7 @@ export class GameEngine {
                       mode: 'marching',
                       hp: unitMaxHp,
                       maxHp: unitMaxHp,
-                      attack: tpl.attack,
+                      attack: unitAtk,
                       attackSpeed: tpl.attackSpeed,
                       attackCooldown: 0,
                       moveSpeed: tpl.moveSpeed,
@@ -2228,6 +2824,10 @@ export class GameEngine {
           const roadBuff = this.getActiveRoadBuff(edgeId, s.team);
           if (roadBuff) {
             speed *= 1 + roadBuff.speedBonus; // Tailwind +80%
+          }
+          // Act 1 Frost Queen Blizzard frozen road: -55% speed for player (unless Tailwind active!), Ice Legion immune!
+          if (s.team === 'player' && this.isEdgeFrozen(edgeId) && !roadBuff) {
+            speed *= 0.45;
           }
 
           s.progress += (speed / Math.max(edge.length, 20)) * dt;
@@ -2293,6 +2893,7 @@ export class GameEngine {
         target.garrisonHp += s.hp;
         this.syncNodeTroops(target);
         s.hp = 0;
+        s.hitFlash = 0;
         continue;
       }
 
@@ -2323,19 +2924,13 @@ export class GameEngine {
         this.syncNodeTroops(target);
         target.hitFlash = 0.14;
 
-        if (Math.random() < 0.35) {
+        if (Math.random() < 0.4) {
           const sp = this.getSoldierPosition(s);
-          this.particles.push({
-            x: (sp.x + target.x) / 2 + (Math.random() - 0.5) * 10,
-            y: (sp.y + target.y) / 2 + (Math.random() - 0.5) * 10,
-            vx: (Math.random() - 0.5) * 24,
-            vy: -16,
-            life: 0.2,
-            maxLife: 0.2,
-            size: 7.5,
-            color: '#ffe14d',
-            kind: 'sword_clash',
-            rotation: Math.random() * Math.PI,
+          const mx = (sp.x + target.x) * 0.5 + (Math.random() - 0.5) * 8;
+          const my = (sp.y + target.y) * 0.5 + (Math.random() - 0.5) * 8;
+          const ang = Math.atan2(target.y - sp.y, target.x - sp.x);
+          this.vfx.emitSlash(mx, my - 4, ang, {
+            kind: s.team === 'player' && this.bloodFuryTimer > 0 ? 'blood_fury' : 'siege',
           });
         }
         if (this.clashSoundCooldown <= 0) {
@@ -2349,12 +2944,38 @@ export class GameEngine {
       }
     }
 
-    // 4. Prune dead/absorbed soldiers
+    // 4. Prune dead/absorbed soldiers & record combat deaths for Undead mechanics
+    const newlyRaised: SoldierState[] = [];
     for (let i = this.soldiers.length - 1; i >= 0; i--) {
-      if (this.soldiers[i].hp <= 0) {
-        this.poisonSlowTimers.delete(this.soldiers[i].id);
+      const dead = this.soldiers[i];
+      if (dead.hp <= 0) {
+        // Record combat deaths (skip friendly arrivals/captures where hp was zeroed outside battle)
+        if (dead.hp < 0 || dead.hitFlash > 0) {
+          this.recordSoldierDeath(dead, newlyRaised);
+          const dp = this.getSoldierPosition(dead);
+          if (dead.team === 'enemy1' && this.bossId) {
+            const bossPal =
+              this.bossId === 'frost_queen'
+                ? { primary: '#5ac8f5', light: '#d6f8ff' }
+                : this.bossId === 'void_lord'
+                  ? { primary: '#9f52ff', light: '#e8c4ff' }
+                  : { primary: '#ff5d29', light: '#ffd080' };
+            this.vfx.emitDeathDissipation(dp.x, dp.y, bossPal.primary, bossPal.light);
+          } else {
+            const vis = getTeamVisualForFaction(
+              dead.team,
+              this.playerFaction,
+              this.enemyFactions
+            );
+            this.vfx.emitDeathDissipation(dp.x, dp.y, vis.primary, vis.light);
+          }
+        }
+        this.poisonSlowTimers.delete(dead.id);
         this.soldiers.splice(i, 1);
       }
+    }
+    if (newlyRaised.length > 0) {
+      this.soldiers.push(...newlyRaised);
     }
   }
 
@@ -2374,6 +2995,7 @@ export class GameEngine {
     this.syncNodeTroops(target);
     target.pulseTimer = 0.14;
     s.hp = 0;
+    s.hitFlash = 0;
   }
 
   private enterSiegeMode(s: SoldierState, target: NodeState): void {
@@ -2393,16 +3015,20 @@ export class GameEngine {
       if (s.hp > 0 && s.mode === 'sieging' && s.toNodeId === target.id && s.team === conqueror) {
         survivorHp += s.hp;
         s.hp = 0;
+        s.hitFlash = 0;
       }
     }
 
     target.team = conqueror;
     target.garrisonHp = Math.max(unitHp, survivorHp);
 
-    // R7: Opportunist Plunder (+5 soldiers refunded on capturing neutral/enemy node)
+    // R7: Opportunist Plunder (+5 soldiers) + Orc Horde Passive (+4 berserkers) on capture
     const isPlayerCap = conqueror === 'player';
-    if (isPlayerCap && prevTeam !== 'player' && this.relics.captureRefundTroops > 0) {
-      target.garrisonHp += this.relics.captureRefundTroops * unitHp;
+    const factionCapBonus = isPlayerCap && prevTeam !== 'player' ? this.getPlayerFactionDef().captureBonusTroops : 0;
+    const totalCapBonus =
+      (isPlayerCap && prevTeam !== 'player' ? this.relics.captureRefundTroops : 0) + factionCapBonus;
+    if (totalCapBonus > 0) {
+      target.garrisonHp += totalCapBonus * unitHp;
     }
 
     this.syncNodeTroops(target);
@@ -2417,7 +3043,7 @@ export class GameEngine {
     if (isPlayerCap && prevTeam !== 'player') {
       this.stats.nodesCaptured++;
 
-      // Boss Mechanics: Capturing a Rune Seal Altar shatters 1 Obsidian Shield layer!
+      // Boss Mechanics (Act 3): Capturing a Rune Seal Altar shatters 1 Obsidian Shield layer!
       if (target.isBossSealAltar && !target.bossSealClaimed) {
         const bossCore = this.getBossCoreNode();
         if (bossCore && bossCore.team !== 'player' && (bossCore.bossShieldLayers ?? 0) > 0) {
@@ -2426,12 +3052,33 @@ export class GameEngine {
         }
       }
 
-      // Boss Mechanics: Capturing the Lava Citadel core stops Boss meteors & shakes remaining outposts!
+      // Boss Mechanics (Act 2): Capturing both Void Anchors immediately collapses any active rift!
+      if (target.isBossAnchor && this.bossId === 'void_lord') {
+        const bossCore = this.getBossCoreNode();
+        const anchors = this.nodes.filter((n) => n.isBossAnchor);
+        const held = anchors.filter((n) => n.team === 'player');
+        if (bossCore && bossCore.team !== 'player' && anchors.length >= 2 && held.length >= 2) {
+          this.triggerVoidAnchorBacklash(bossCore, held);
+        } else if (held.length === 1) {
+          this.pendingAnnouncement = '🌀 已占领 1 座虚空锚点（裂隙涌兵减半）！再占另一座可关闭裂隙并反噬王座！';
+        }
+      }
+
+      // Boss Mechanics (All 3 Acts): Capturing Boss Core ends Boss hazards & shakes remaining outposts!
       if (target.isBossCore) {
         target.bossShieldLayers = 0;
         target.bossShieldLayerHp = 0;
-        this.pendingSpells = this.pendingSpells.filter((ps) => ps.spellId !== 'boss_meteor');
-        this.pendingAnnouncement = '👑 熔岩魔堡已被攻破！黑曜暴君陨石停止，敌军全线动摇！';
+        this.pendingSpells = this.pendingSpells.filter(
+          (ps) => ps.spellId !== 'boss_meteor' && ps.spellId !== 'boss_blizzard'
+        );
+        this.frozenRoads = [];
+        this.voidRifts = [];
+        this.pendingAnnouncement =
+          this.bossId === 'frost_queen'
+            ? '👑 永冬要塞已被攻破！暴风雪消散，残敌军心大乱！'
+            : this.bossId === 'void_lord'
+              ? '👑 裂隙王座已被攻破！虚空裂隙永久封闭，残敌崩溃！'
+              : '👑 熔岩魔堡已被攻破！黑曜暴君陨石停止，敌军全线动摇！';
         for (const n of this.nodes) {
           if (n.team !== 'player' && n.team !== 'neutral' && n.id !== target.id) {
             const eUnitHp = this.getUnitMaxHp(n.team);
@@ -2473,11 +3120,13 @@ export class GameEngine {
     }
 
     sound.playCapture(isPlayerCap);
+    const spireSpec =
+      target.type === 'spire' ? getSpireVisualSpec(target, this.bossId) : null;
     const specialRingColor =
       target.type === 'altar'
         ? '#ffd859'
-        : target.type === 'spire'
-          ? '#b87cff'
+        : spireSpec
+          ? spireSpec.primary
           : isPlayerCap
             ? '#5fb0ff'
             : '#ff6b6b';
@@ -2488,10 +3137,21 @@ export class GameEngine {
       NODE_CONFIG[target.type].radius + (target.type === 'camp' ? 26 : 38),
       0.52
     );
+    const capVis = getTeamVisualForFaction(conqueror, this.playerFaction, this.enemyFactions);
+    this.vfx.emitCapture(
+      target.x,
+      target.y,
+      target.type,
+      NODE_CONFIG[target.type].radius,
+      capVis.primary,
+      capVis.light,
+      Boolean(target.isBossCore),
+      spireSpec ? { primary: spireSpec.primary, bright: spireSpec.bright } : undefined
+    );
 
     let captureText = isPlayerCap
-      ? this.relics.captureRefundTroops > 0
-        ? `⚑ 占领! (+${this.relics.captureRefundTroops}兵)`
+      ? totalCapBonus > 0
+        ? `⚑ 占领! (+${totalCapBonus}兵)`
         : '⚑ 占领成功!'
       : '⚑ 据点失守';
     if (isPlayerCap && target.type === 'altar' && target.altarBuff) {
@@ -2530,7 +3190,7 @@ export class GameEngine {
       n.siegeRetaliateTimer -= dt;
       if (n.siegeRetaliateTimer > 0) continue;
 
-      const defStats = UNIT_STATS_BY_TEAM[n.team];
+      const defStats = this.getUnitStats(n.team);
       const retaliateSpeedMult =
         (n.team === 'player' ? this.relics.siegeRetaliateSpeedMult : 1) *
         this.getTeamAttackSpeedMult(n.team);
@@ -2583,7 +3243,9 @@ export class GameEngine {
 
       const cfg = NODE_CONFIG.tower;
       const range = this.getTowerRange(n);
-      const fireRate = cfg.towerFireRate![n.level - 1];
+      const fireRate =
+        cfg.towerFireRate![n.level - 1] *
+        (n.team === 'player' ? this.getPlayerFactionDef().towerFireRateMult : 1);
       const damage = cfg.towerDamage![n.level - 1];
 
       const candidates: Array<{ soldier: SoldierState; score: number }> = [];
@@ -2707,17 +3369,8 @@ export class GameEngine {
             }
           }
 
-          this.particles.push({
-            x: pr.tx,
-            y: pr.ty,
-            vx: (Math.random() - 0.5) * 40,
-            vy: -20 - Math.random() * 20,
-            life: 0.22,
-            maxLife: 0.22,
-            size: 5,
-            color: pr.isThunder ? '#8ce3ff' : '#ffe57f',
-            kind: 'spark',
-          });
+          const prTeamLight = pr.team === 'player' ? '#ffe57f' : '#ff9878';
+          this.vfx.emitArrowHit(pr.tx, pr.ty, dx, dy, Boolean(pr.isThunder), prTeamLight);
         }
         this.projectiles.splice(i, 1);
       } else {
@@ -2728,6 +3381,7 @@ export class GameEngine {
   }
 
   private updateParticles(dt: number): void {
+    this.vfx.enforceLegacyCap(this.particles);
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life -= dt;
@@ -2763,6 +3417,10 @@ export class GameEngine {
       );
     if (!enemiesAlive) {
       const allOwned = this.nodes.every((n) => n.team === 'player');
+      this.stats.allNodesOwned = allOwned;
+      if (this.bossId) {
+        this.stats.bossDefeatedId = this.bossId;
+      }
       this.result = {
         outcome: 'victory',
         reason: allOwned ? '全图制霸！你占领了每一座据点！' : '敌方势力已全军覆没！',

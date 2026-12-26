@@ -1,9 +1,11 @@
-import { INITIAL_SPELLS, NODE_CONFIG, TEAM_COLORS, WORLD_HEIGHT, WORLD_WIDTH } from './constants';
+import { INITIAL_SPELLS, NODE_CONFIG, WORLD_WIDTH } from './constants';
 import { GameEngine } from './engine';
+import { getTeamVisualForFaction, getUnitSpriteFactionForTeam } from './factions';
 import { InputController } from './input';
 import { sampleQuadCurve } from './maps';
 import { sprites } from './sprites';
 import { EdgeState, NodeState, SceneryKind, SceneryProp, SoldierState, TerrainTheme, Vec2 } from './types';
+import { VfxRenderer } from './vfx';
 
 interface ThemePalette {
   bgFallback: string;
@@ -36,32 +38,74 @@ const THEME_PALETTES: Record<TerrainTheme, ThemePalette> = {
     tuftStroke: '#2e5716',
   },
   autumn: {
-    bgFallback: '#9aad3d',
-    vignetteColor: 'rgba(58, 48, 16, 0.22)',
-    roadGrassShadow: 'rgba(66, 54, 18, 0.30)',
+    bgFallback: '#b88934',
+    vignetteColor: 'rgba(66, 42, 12, 0.22)',
+    roadGrassShadow: 'rgba(78, 48, 16, 0.30)',
     roadInk: '#3c2414',
-    roadEdgeDirt: '#be7d37',
-    roadBaseDirt: '#e6b262',
-    roadHighlightDirt: '#f4ce85',
-    stoneFills: ['#e4c58f', '#d7b274', '#eddab0'],
-    stoneStroke: '#58381d',
+    roadEdgeDirt: '#b87430',
+    roadBaseDirt: '#e2ac5c',
+    roadHighlightDirt: '#f2ca82',
+    stoneFills: ['#e6c58c', '#d8b070', '#f0dbb0'],
+    stoneStroke: '#58361b',
     stoneHighlight: 'rgba(255, 246, 218, 0.52)',
-    tuftColor: '#8ba135',
-    tuftStroke: '#465218',
+    tuftColor: '#a67b2a',
+    tuftStroke: '#4c3412',
   },
   highland: {
-    bgFallback: '#5aa04f',
-    vignetteColor: 'rgba(18, 52, 26, 0.24)',
-    roadGrassShadow: 'rgba(22, 58, 28, 0.34)',
-    roadInk: '#342419',
-    roadEdgeDirt: '#b88549',
-    roadBaseDirt: '#dfb672',
-    roadHighlightDirt: '#eed095',
-    stoneFills: ['#ded2b3', '#cfc09d', '#ece2c8'],
-    stoneStroke: '#4e3a27',
-    stoneHighlight: 'rgba(255, 252, 238, 0.52)',
-    tuftColor: '#4c9446',
-    tuftStroke: '#224b22',
+    bgFallback: '#8c9472',
+    vignetteColor: 'rgba(42, 38, 30, 0.24)',
+    roadGrassShadow: 'rgba(48, 42, 32, 0.34)',
+    roadInk: '#34261c',
+    roadEdgeDirt: '#a87d4c',
+    roadBaseDirt: '#d4ae76',
+    roadHighlightDirt: '#e8ca96',
+    stoneFills: ['#d4c7ad', '#c2b396', '#e6dcc5'],
+    stoneStroke: '#4c3c2c',
+    stoneHighlight: 'rgba(255, 250, 236, 0.50)',
+    tuftColor: '#818c64',
+    tuftStroke: '#3c422c',
+  },
+  boss_frost: {
+    bgFallback: '#c5e8f7',
+    vignetteColor: 'rgba(32, 74, 110, 0.20)',
+    roadGrassShadow: 'rgba(54, 102, 142, 0.28)',
+    roadInk: '#274056',
+    roadEdgeDirt: '#94b8cf',
+    roadBaseDirt: '#bdd7e6',
+    roadHighlightDirt: '#dceef7',
+    stoneFills: ['#d2e6f2', '#bdd6e6', '#e7f4fb'],
+    stoneStroke: '#38556e',
+    stoneHighlight: 'rgba(255, 255, 255, 0.72)',
+    tuftColor: '#98cbe3',
+    tuftStroke: '#3d6b87',
+  },
+  boss_void: {
+    bgFallback: '#454368',
+    vignetteColor: 'rgba(16, 10, 36, 0.32)',
+    roadGrassShadow: 'rgba(18, 12, 42, 0.42)',
+    roadInk: '#1e1530',
+    roadEdgeDirt: '#4f4570',
+    roadBaseDirt: '#695d8f',
+    roadHighlightDirt: '#8274ab',
+    stoneFills: ['#786c9e', '#655a8a', '#8e82b5'],
+    stoneStroke: '#2b1e42',
+    stoneHighlight: 'rgba(218, 198, 255, 0.42)',
+    tuftColor: '#584b7d',
+    tuftStroke: '#281d42',
+  },
+  boss_obsidian: {
+    bgFallback: '#4f453e',
+    vignetteColor: 'rgba(22, 12, 10, 0.34)',
+    roadGrassShadow: 'rgba(20, 12, 10, 0.44)',
+    roadInk: '#241814',
+    roadEdgeDirt: '#594b42',
+    roadBaseDirt: '#736256',
+    roadHighlightDirt: '#8c786a',
+    stoneFills: ['#7c6d63', '#685a51', '#918075'],
+    stoneStroke: '#32231c',
+    stoneHighlight: 'rgba(255, 210, 170, 0.35)',
+    tuftColor: '#594d45',
+    tuftStroke: '#2b201a',
   },
 };
 
@@ -93,6 +137,7 @@ function hash2(a: number, b: number): number {
 export class GameRenderer {
   private ctx: CanvasRenderingContext2D;
   private animTime = 0;
+  private vfxRenderer = new VfxRenderer();
 
   // Offscreen high-DPI baked static map (grass + hand-inked cobble roads + castle dirt plazas)
   private terrainCache: HTMLCanvasElement | null = null;
@@ -115,6 +160,9 @@ export class GameRenderer {
     dt: number
   ): void {
     this.animTime += dt;
+    const worldW = engine.worldWidth;
+    const worldH = engine.worldHeight;
+    this.vfxRenderer.updateAmbient(engine.map.theme, dt, engine.paused, worldW, worldH);
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = canvas.getBoundingClientRect();
@@ -143,43 +191,61 @@ export class GameRenderer {
     ctx.fillStyle = pal.bgFallback;
     ctx.fillRect(0, 0, cssW, cssH);
 
-    // Enter logical 1280x720 world space
+    // Enter logical world space (1280x720 default, up to 1680x945 on Act 3 grand maps)
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
 
     const bleedPattern = this.getGrassPattern(engine.map.theme);
     if (bleedPattern) {
       ctx.fillStyle = bleedPattern;
-      ctx.fillRect(-700, -500, WORLD_WIDTH + 1400, WORLD_HEIGHT + 1000);
+      ctx.fillRect(-800, -600, worldW + 1600, worldH + 1200);
     }
 
     // 1. Draw pre-baked hand-drawn meadow + curved cobble roads + castle dirt plazas
     if (this.terrainCache) {
-      ctx.drawImage(this.terrainCache, 0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+      ctx.drawImage(this.terrainCache, 0, 0, worldW, worldH);
     }
 
-    // 2. Ground overlays (flowers, tower ranges, boss seal chains, road buffs/hazards, supply lines, pending spell rings, drag preview)
+    // 1.5 Subtle theme atmosphere backdrop (cold wind ribbons, void peripheral rifts, lava edge glow)
+    this.vfxRenderer.drawAmbientBack(ctx, engine.map.theme, this.animTime, worldW, worldH);
+
+    // 2. Ground overlays (flowers, tower ranges, boss seal/anchor chains, road buffs/hazards/frozen roads, void rifts, supply lines, active/pending spells, drag preview)
     this.drawGroundFlowers(engine.scenery, engine.map.theme);
     this.drawTowerRanges(engine, input);
     this.drawBossSealChains(engine);
     this.drawRoadEffects(engine);
+    this.drawVoidRifts(engine);
     this.drawSupplyLines(engine);
     this.drawDragPreview(engine, input);
+    this.drawActiveAreaSpells(engine);
     this.drawPendingSpells(engine);
 
-    // 3. Ground faction ownership rings under buildings
+    // 3. Ground faction ownership rings & ground-plane VFX ripples/decals under buildings
     this.drawNodeGroundRings(engine, input);
+    this.vfxRenderer.drawGroundVfx(ctx, engine.vfx, this.animTime);
 
     // 4. Unified 2.5D Y-sorted world entities (scenery props, buildings, marching/fighting soldiers)
     this.drawSortedWorldEntities(engine);
+
+    // 4.5 Mid-air combat & building VFX (upgrade light pillars, slashes, sparks, death shards, spire beams)
+    this.vfxRenderer.drawWorldVfx(
+      ctx,
+      engine.vfx,
+      engine.nodes,
+      engine.bossId,
+      this.animTime,
+      engine.harvestHornTimer
+    );
 
     // 5. Crisp gameplay HUD overlays above buildings/trees (troop count pills, stars, upgrade arrow, shields)
     this.drawNodeOverlays(engine, input);
     this.drawDragPreviewLabels(engine, input);
 
-    // 6. Air layer (projectiles, cartoon clash particles, spell cursor preview)
+    // 6. Air layer (projectiles with trails, legacy particles, foreground theme ambient, crisp float text, spell cursor)
     this.drawProjectiles(engine);
     this.drawParticles(engine);
+    this.vfxRenderer.drawAmbientFront(ctx, engine.map.theme, this.animTime, worldW, worldH);
+    this.vfxRenderer.drawLegacyFloatTexts(ctx, engine.particles);
     this.drawSpellCursorPreview(engine, input);
 
     ctx.restore();
@@ -211,11 +277,17 @@ export class GameRenderer {
       return;
     }
 
-    const bakeScale = 2; // 2560x1440 crisp retina offscreen cache
+    const worldW = engine.worldWidth;
+    const worldH = engine.worldHeight;
+    const bakeScale = Math.min(2, 3200 / Math.max(WORLD_WIDTH, worldW)); // crisp retina cache within 3200px GPU safety cap
+    const targetPxW = Math.round(worldW * bakeScale);
+    const targetPxH = Math.round(worldH * bakeScale);
     if (!this.terrainCache) {
       this.terrainCache = document.createElement('canvas');
-      this.terrainCache.width = WORLD_WIDTH * bakeScale;
-      this.terrainCache.height = WORLD_HEIGHT * bakeScale;
+    }
+    if (this.terrainCache.width !== targetPxW || this.terrainCache.height !== targetPxH) {
+      this.terrainCache.width = targetPxW;
+      this.terrainCache.height = targetPxH;
     }
     const bctx = this.terrainCache.getContext('2d');
     if (!bctx) return;
@@ -229,27 +301,27 @@ export class GameRenderer {
       const pat = bctx.createPattern(tile, 'repeat');
       if (pat) {
         bctx.fillStyle = pat;
-        bctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+        bctx.fillRect(0, 0, worldW, worldH);
       }
     } else {
       bctx.fillStyle = pal.bgFallback;
-      bctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+      bctx.fillRect(0, 0, worldW, worldH);
     }
 
     // Very gentle sunlit lift in upper-left center only (transparent at edges so outer bleed stays 100% seamless!)
     const sunGrad = bctx.createRadialGradient(
-      WORLD_WIDTH * 0.45,
-      WORLD_HEIGHT * 0.42,
+      worldW * 0.45,
+      worldH * 0.42,
       40,
-      WORLD_WIDTH * 0.5,
-      WORLD_HEIGHT * 0.5,
-      WORLD_WIDTH * 0.48
+      worldW * 0.5,
+      worldH * 0.5,
+      worldW * 0.48
     );
     sunGrad.addColorStop(0, 'rgba(255, 250, 196, 0.12)');
     sunGrad.addColorStop(0.75, 'rgba(255, 250, 196, 0.03)');
     sunGrad.addColorStop(1, 'rgba(255, 250, 196, 0)');
     bctx.fillStyle = sunGrad;
-    bctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    bctx.fillRect(0, 0, worldW, worldH);
 
     // Step 2: Bake unified hand-inked organic dirt & flagstone road network + castle dirt plazas
     this.bakeRoadNetwork(bctx, engine, pal);
@@ -684,6 +756,9 @@ export class GameRenderer {
   }
 
   private drawGroundFlowers(props: SceneryProp[], theme: TerrainTheme): void {
+    if (theme === 'boss_frost' || theme === 'boss_void' || theme === 'boss_obsidian') {
+      return;
+    }
     const ctx = this.ctx;
     const img = sprites.getScenery('flowers', theme);
     for (const p of props) {
@@ -754,7 +829,7 @@ export class GameRenderer {
     const ctx = this.ctx;
     for (const n of engine.nodes) {
       const cfg = NODE_CONFIG[n.type];
-      const tc = TEAM_COLORS[n.team];
+      const tc = getTeamVisualForFaction(n.team, engine.playerFaction, engine.enemyFactions);
       const isSelected = input.drag.chainIds.includes(n.id);
       const isHovered = input.drag.hoverNodeId === n.id;
       const isInspected = input.inspectedNodeId === n.id;
@@ -795,25 +870,8 @@ export class GameRenderer {
           ctx.stroke();
         }
         ctx.restore();
-      } else if (n.type === 'spire' && n.team !== 'neutral') {
-        const sx = cfg.radius * 1.24;
-        const sy = cfg.radius * 0.58;
-        ctx.save();
-        ctx.translate(0, 16);
-        ctx.fillStyle = 'rgba(162, 108, 255, 0.14)';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, sx, sy, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#c490ff';
-        ctx.globalAlpha = 0.78;
-        ctx.lineWidth = 2.4;
-        ctx.setLineDash([9, 7]);
-        ctx.lineDashOffset = -this.animTime * 24;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, sx, sy, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
+      } else if (n.type === 'spire') {
+        this.vfxRenderer.drawSpireGroundCircle(ctx, n, engine.bossId, this.animTime);
       } else if (n.type === 'altar' && n.altarBuff) {
         const auraColor =
           n.altarBuff === 'attack'
@@ -915,17 +973,17 @@ export class GameRenderer {
       if (item.kind === 'scenery') {
         this.drawSceneryProp(item.prop, engine.map.theme);
       } else if (item.kind === 'node') {
-        this.drawNodeSprite(item.node);
+        this.drawNodeSprite(engine, item.node);
       } else {
         this.drawSoldierEntity(engine, item.soldier, item.pos);
       }
     }
   }
 
-  private drawNodeSprite(n: NodeState): void {
+  private drawNodeSprite(engine: GameEngine, n: NodeState): void {
     const ctx = this.ctx;
     const cfg = NODE_CONFIG[n.type];
-    const tc = TEAM_COLORS[n.team];
+    const tc = getTeamVisualForFaction(n.team, engine.playerFaction, engine.enemyFactions);
     const bounce = n.pulseTimer > 0 ? 1 + Math.sin((n.pulseTimer / 0.45) * Math.PI) * 0.1 : 1;
 
     ctx.save();
@@ -933,12 +991,16 @@ export class GameRenderer {
     ctx.scale(bounce, bounce);
 
     if (n.isBossCore) {
-      const bossImg = sprites.getBossObsidian();
+      const bossImg = sprites.getBossSprite(engine.bossId);
       if (bossImg) {
         const targetH = 142;
         const aspect = bossImg.width / Math.max(1, bossImg.height);
         const drawW = targetH * aspect;
         ctx.drawImage(bossImg, -drawW / 2, -targetH * 0.72, drawW, targetH);
+      } else if (engine.bossId === 'frost_queen') {
+        this.drawEternalWinterKeepCartoon(n);
+      } else if (engine.bossId === 'void_lord') {
+        this.drawRiftThroneCartoon(n);
       } else {
         this.drawObsidianCitadelCartoon(n);
       }
@@ -952,9 +1014,17 @@ export class GameRenderer {
       return;
     }
 
-    const img = sprites.getBuilding(n.type, n.team);
+    const teamFaction = engine.getTeamFaction(n.team);
+    const img = sprites.getBuilding(
+      n.type,
+      n.team,
+      teamFaction,
+      n.level,
+      engine.bossId,
+      n.altarBuff
+    );
     if (img) {
-      const targetH =
+      const baseH =
         n.type === 'fortress'
           ? 108
           : n.type === 'tower'
@@ -964,6 +1034,9 @@ export class GameRenderer {
               : n.type === 'altar'
                 ? 80
                 : 98;
+      const levelScale =
+        n.type === 'altar' ? 1 : n.level === 3 ? 1.1 : n.level === 2 ? 1.0 : 0.92;
+      const targetH = baseH * levelScale;
       const aspect = img.width / Math.max(1, img.height);
       const drawW = targetH * aspect;
       const drawH = targetH;
@@ -999,15 +1072,16 @@ export class GameRenderer {
 
     for (const n of sorted) {
       const cfg = NODE_CONFIG[n.type];
-      const tc = TEAM_COLORS[n.team];
+      const tc = getTeamVisualForFaction(n.team, engine.playerFaction, engine.enemyFactions);
 
       ctx.save();
       ctx.translate(n.x, n.y);
 
-      // Boss Core Obsidian Shield layers & status crown
+      // Boss Core status crown (Frost Queen / Void Lord / Obsidian Tyrant)
       if (n.isBossCore && n.team !== 'player') {
+        const isObsidian = engine.bossId === 'obsidian_tyrant';
         const layers = n.bossShieldLayers ?? 0;
-        if (layers > 0) {
+        if (isObsidian && layers > 0) {
           ctx.save();
           for (let li = 0; li < layers; li++) {
             const rad = cfg.radius * (1.28 + li * 0.17);
@@ -1024,27 +1098,48 @@ export class GameRenderer {
           ctx.restore();
         }
 
-        const shieldIcons = layers > 0 ? '🛡'.repeat(layers) : '破盾!';
-        const bossLabel = `👑 Lv.4 熔岩魔堡 · ${shieldIcons}`;
+        const bossLabel =
+          engine.bossId === 'frost_queen'
+            ? '❄ 永冬要塞 · 霜语女王'
+            : engine.bossId === 'void_lord'
+              ? '🌀 裂隙王座 · 虚空领主'
+              : `👑 Lv.4 熔岩魔堡 · ${layers > 0 ? '🛡'.repeat(layers) : '破盾!'}`;
+        const pillBg =
+          engine.bossId === 'frost_queen'
+            ? 'rgba(18, 42, 64, 0.94)'
+            : engine.bossId === 'void_lord'
+              ? 'rgba(38, 18, 64, 0.94)'
+              : layers > 0
+                ? 'rgba(42, 16, 20, 0.94)'
+                : 'rgba(64, 34, 10, 0.94)';
+        const pillStroke =
+          engine.bossId === 'frost_queen'
+            ? '#74e0ff'
+            : engine.bossId === 'void_lord'
+              ? '#c57aff'
+              : layers > 0
+                ? '#ff6a33'
+                : '#ffd84d';
+
         ctx.save();
         ctx.font = '900 12px system-ui, sans-serif';
         const tw = ctx.measureText(bossLabel).width;
         const pw = tw + 16;
         const ph = 22;
         const py = -104;
-        ctx.fillStyle = layers > 0 ? 'rgba(42, 16, 20, 0.94)' : 'rgba(64, 34, 10, 0.94)';
-        ctx.strokeStyle = layers > 0 ? '#ff6a33' : '#ffd84d';
+        ctx.fillStyle = pillBg;
+        ctx.strokeStyle = pillStroke;
         ctx.lineWidth = 2.2;
         this.roundRect(-pw / 2, py, pw, ph, 11);
         ctx.fill();
         ctx.stroke();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = layers > 0 ? '#ffe6cc' : '#fff4a8';
+        ctx.fillStyle = '#fff5e6';
         ctx.fillText(bossLabel, 0, py + ph / 2 + 0.5);
 
-        // Shield layer brute-force wear micro bar when damaged
-        if (layers > 0 && n.bossShieldLayerMaxHp && n.bossShieldLayerHp !== undefined) {
+        // Shield layer brute-force wear micro bar when damaged (Obsidian Tyrant)
+        if (isObsidian && layers > 0 && n.bossShieldLayerMaxHp && n.bossShieldLayerHp !== undefined) {
           const ratio = Math.max(0, Math.min(1, n.bossShieldLayerHp / n.bossShieldLayerMaxHp));
           if (ratio < 0.995) {
             const bw = 64;
@@ -1056,6 +1151,28 @@ export class GameRenderer {
             ctx.fill();
           }
         }
+        ctx.restore();
+      }
+
+      // Act 2 Void Anchor badge tag
+      if (n.isBossAnchor && engine.bossId === 'void_lord') {
+        const label = n.team === 'player' ? '🔓 锚点已控 · 压制裂隙' : '🌀 虚空锚点 · 夺取封印';
+        ctx.save();
+        ctx.font = '900 11.5px system-ui, sans-serif';
+        const tw = ctx.measureText(label).width;
+        const pw = tw + 14;
+        const ph = 20;
+        const py = -84;
+        ctx.fillStyle = n.team === 'player' ? 'rgba(22, 46, 36, 0.94)' : 'rgba(42, 18, 66, 0.94)';
+        ctx.strokeStyle = n.team === 'player' ? '#63f0b0' : '#c67aff';
+        ctx.lineWidth = 2.2;
+        this.roundRect(-pw / 2, py, pw, ph, 10);
+        ctx.fill();
+        ctx.stroke();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#f8f0ff';
+        ctx.fillText(label, 0, py + ph / 2 + 0.5);
         ctx.restore();
       }
 
@@ -1093,47 +1210,14 @@ export class GameRenderer {
         ctx.restore();
       }
 
-      // Spire pulsing arcane beacon above owned spires
-      if (n.type === 'spire' && n.team !== 'neutral' && n.frozenTimer <= 0) {
-        ctx.save();
-        const glowR = 9 + Math.sin(this.animTime * 5) * 2.2;
-        ctx.fillStyle = 'rgba(186, 128, 255, 0.35)';
-        ctx.beginPath();
-        ctx.arc(0, -64, glowR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // Holy Shield dome
+      // Holy Shield dome (P2 translucent barrier + sweeping golden sheen)
       if (n.shieldTimer > 0) {
-        ctx.save();
-        const pulse = 0.88 + Math.sin(this.animTime * 8) * 0.12;
-        ctx.fillStyle = 'rgba(255, 224, 102, 0.24)';
-        ctx.strokeStyle = '#ffe566';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.arc(0, -12, cfg.radius * 1.28 * pulse, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
+        this.vfxRenderer.drawHolyShieldDome(ctx, cfg.radius, this.animTime);
       }
 
-      // Frost Frozen ice shell
+      // Frost Frozen ice shell (hand-drawn ice crystal clusters encasing building)
       if (n.frozenTimer > 0) {
-        ctx.save();
-        ctx.fillStyle = 'rgba(116, 224, 255, 0.38)';
-        ctx.strokeStyle = '#c8f5ff';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(-34, 22);
-        ctx.lineTo(-26, -34);
-        ctx.lineTo(0, -52);
-        ctx.lineTo(28, -32);
-        ctx.lineTo(34, 22);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
+        this.vfxRenderer.drawFrozenBuildingShell(ctx, cfg.radius, n.frozenTimer, this.animTime);
       }
 
       // Level stars above building (4 lava-gold stars for Boss Core)
@@ -1152,13 +1236,15 @@ export class GameRenderer {
         }
       }
 
-      // Golden upgrade badge on player's upgradeable nodes
+      // Golden upgrade badge on player's upgradeable nodes (scales mildly on large Act 2/3 maps for crisp touch legibility)
+      const uiScale = 1 + Math.max(0, engine.worldWidth / WORLD_WIDTH - 1) * 0.65;
       if (n.team === 'player' && engine.canUpgradeNode(n) && !engine.paused) {
         const upBob = Math.sin(this.animTime * 5.5) * 2.5;
-        const bx = cfg.radius * 0.78;
-        const by = -cfg.radius * 0.88 + upBob;
+        const bx = cfg.radius * 0.78 * uiScale;
+        const by = -cfg.radius * 0.88 * uiScale + upBob;
         ctx.save();
         ctx.translate(bx, by);
+        ctx.scale(uiScale, uiScale);
         ctx.fillStyle = '#ffd036';
         ctx.strokeStyle = INK;
         ctx.lineWidth = 2.4;
@@ -1211,6 +1297,11 @@ export class GameRenderer {
       const cap = engine.getNodeCap(n);
       const fillRatio = Math.min(1, n.troops / Math.max(1, cap));
 
+      ctx.save();
+      ctx.translate(0, 29.5);
+      ctx.scale(uiScale, uiScale);
+      ctx.translate(0, -29.5);
+
       ctx.fillStyle = n.team === 'neutral' ? '#f5efe1' : tc.dark;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.6;
@@ -1232,6 +1323,7 @@ export class GameRenderer {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(String(displayCount), 0, 29.5);
+      ctx.restore();
 
       ctx.restore();
     }
@@ -1261,7 +1353,10 @@ export class GameRenderer {
       const edge = engine.getEdgeBetween(a.id, b.id);
       const cx = edge ? edge.cx : (a.x + b.x) / 2;
       const cy = edge ? edge.cy : (a.y + b.y) / 2;
-      const color = line.team === 'player' ? '#ffe052' : TEAM_COLORS[line.team].light;
+      const color =
+        line.team === 'player'
+          ? '#ffe052'
+          : getTeamVisualForFaction(line.team, engine.playerFaction, engine.enemyFactions).light;
 
       ctx.save();
       ctx.beginPath();
@@ -1321,33 +1416,17 @@ export class GameRenderer {
   private drawRoadEffects(engine: GameEngine): void {
     const ctx = this.ctx;
 
-    // 1. Tailwind glowing cyan wind streams along buffed road edges
+    // 1. Tailwind flowing cyan wind ribbons along buffed road edges
     for (const rb of engine.roadBuffs) {
       const edge = engine.edgeMap.get(rb.edgeId);
       if (!edge) continue;
       const a = engine.nodeMap.get(edge.from);
       const b = engine.nodeMap.get(edge.to);
       if (!a || !b) continue;
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.quadraticCurveTo(edge.cx, edge.cy, b.x, b.y);
-      ctx.strokeStyle = 'rgba(77, 227, 193, 0.35)';
-      ctx.lineWidth = 22;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-
-      ctx.strokeStyle = '#9efce6';
-      ctx.lineWidth = 4;
-      ctx.setLineDash([14, 14]);
-      ctx.lineDashOffset = -this.animTime * 95;
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
+      this.vfxRenderer.drawTailwindRoad(ctx, a, edge, b, this.animTime);
     }
 
-    // 2. Thorns briar barricades at road midpoints
+    // 2. Thorns briar barricades at road midpoints (hand-drawn thorns_barricade.png)
     for (const rh of engine.roadHazards) {
       const edge = engine.edgeMap.get(rh.edgeId);
       if (!edge) continue;
@@ -1358,47 +1437,42 @@ export class GameRenderer {
       const p = sampleQuadCurve(a, { x: edge.cx, y: edge.cy }, b, rh.t);
       const p2 = sampleQuadCurve(a, { x: edge.cx, y: edge.cy }, b, Math.min(1, rh.t + 0.03));
       const ang = Math.atan2(p2.y - p.y, p2.x - p.x);
+      this.vfxRenderer.drawThornsBarricade(
+        ctx,
+        p,
+        ang,
+        rh.hp,
+        rh.maxHp,
+        rh.remaining,
+        rh.maxDuration,
+        this.animTime
+      );
+    }
 
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(ang + Math.PI / 2);
+    // 3. Act 1 Frost Queen Blizzard Frozen Roads (crystalline glaze + edge spikes)
+    for (const fr of engine.frozenRoads) {
+      const edge = engine.edgeMap.get(fr.edgeId);
+      if (!edge) continue;
+      const a = engine.nodeMap.get(edge.from);
+      const b = engine.nodeMap.get(edge.to);
+      if (!a || !b) continue;
+      this.vfxRenderer.drawFrozenRoad(ctx, a, edge, b, fr.remaining, this.animTime);
+    }
+  }
 
-      // Shadow
-      ctx.fillStyle = 'rgba(26, 46, 16, 0.34)';
-      ctx.beginPath();
-      ctx.ellipse(0, 5, 22, 9, 0, 0, Math.PI * 2);
-      ctx.fill();
+  private drawVoidRifts(engine: GameEngine): void {
+    const ctx = this.ctx;
+    for (const rift of engine.voidRifts) {
+      this.vfxRenderer.drawVoidRift(ctx, rift, this.animTime);
+    }
+  }
 
-      // Briar bush clusters
-      for (const ox of [-14, -5, 5, 14]) {
-        ctx.fillStyle = ox % 2 === 0 ? '#3f9938' : '#58bd4a';
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(ox, 0, 8.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+  private drawActiveAreaSpells(engine: GameEngine): void {
+    const ctx = this.ctx;
+    for (const a of engine.activeAreaSpells) {
+      if (a.spellId === 'starfall_barrage') {
+        this.vfxRenderer.drawStarfallArea(ctx, a, this.animTime);
       }
-      // Sharp spikes
-      ctx.fillStyle = '#d4f584';
-      for (const ox of [-12, 0, 12]) {
-        ctx.beginPath();
-        ctx.moveTo(ox - 3, -4);
-        ctx.lineTo(ox, -13);
-        ctx.lineTo(ox + 3, -4);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-
-      // Compact HP bar above barricade
-      const ratio = Math.max(0, Math.min(1, rh.hp / Math.max(1, rh.maxHp)));
-      ctx.save();
-      ctx.fillStyle = 'rgba(24, 16, 12, 0.8)';
-      ctx.fillRect(p.x - 18, p.y - 24, 36, 5);
-      ctx.fillStyle = '#6be65c';
-      ctx.fillRect(p.x - 17, p.y - 23, 34 * ratio, 3);
-      ctx.restore();
     }
   }
 
@@ -1470,11 +1544,15 @@ export class GameRenderer {
     const ctx = this.ctx;
     const dir = engine.getSoldierDirection(s);
     const facingLeft = Math.cos(dir) < 0;
-    const tc = TEAM_COLORS[s.team];
+    const tc = getTeamVisualForFaction(s.team, engine.playerFaction, engine.enemyFactions);
 
     const isAttacking = s.swingTimer > 0;
     const frame: 0 | 1 | 2 = isAttacking ? 1 : Math.floor(s.phase * 0.85) % 2 === 0 ? 0 : 2;
-    const img = sprites.getUnit(s.team, frame);
+    const unitFac = getUnitSpriteFactionForTeam(s.team, engine.playerFaction, engine.enemyFactions);
+    const img =
+      s.team === 'enemy1' && engine.bossId
+        ? (sprites.getBossUnit(engine.bossId, frame) ?? sprites.getUnitByFaction(unitFac, frame))
+        : sprites.getUnitByFaction(unitFac, frame);
     const bob =
       s.mode === 'marching'
         ? Math.abs(Math.sin(s.phase)) * 3.8
@@ -1489,6 +1567,15 @@ export class GameRenderer {
     ctx.beginPath();
     ctx.ellipse(0, 8, 8.5, 3.6, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // Orc Blood Fury crimson aura
+    if (s.team === 'player' && engine.bloodFuryTimer > 0) {
+      ctx.strokeStyle = '#ff5c38';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 8, 12.6, 5.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Frost slow ring
     if (s.slowTimer > 0) {
@@ -1564,72 +1651,238 @@ export class GameRenderer {
   }
 
   private drawProjectiles(engine: GameEngine): void {
-    const ctx = this.ctx;
-    for (const pr of engine.projectiles) {
-      const ang = Math.atan2(pr.ty - pr.y, pr.tx - pr.x);
-      ctx.save();
-      ctx.translate(pr.x, pr.y);
-      ctx.rotate(ang);
-
-      // Luminous motion trail
-      ctx.strokeStyle = pr.isThunder
-        ? 'rgba(124, 224, 255, 0.78)'
-        : pr.team === 'player'
-          ? 'rgba(255, 232, 130, 0.65)'
-          : 'rgba(255, 148, 120, 0.62)';
-      ctx.lineWidth = pr.isThunder ? 4.4 : 3.2;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-22, 0);
-      ctx.lineTo(2, 0);
-      ctx.stroke();
-
-      // Arrow shaft
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 3.4;
-      ctx.beginPath();
-      ctx.moveTo(-11, 0);
-      ctx.lineTo(9, 0);
-      ctx.stroke();
-
-      // Crisp metallic arrowhead
-      ctx.fillStyle = pr.isThunder ? '#b8f2ff' : '#fff5cc';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(13, 0);
-      ctx.lineTo(4, -4.8);
-      ctx.lineTo(4, 4.8);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
+    this.vfxRenderer.drawProjectiles(this.ctx, engine.projectiles, this.animTime);
   }
 
   private drawBossSealChains(engine: GameEngine): void {
     const bossCore = engine.getBossCoreNode();
-    if (!bossCore || bossCore.team === 'player' || (bossCore.bossShieldLayers ?? 0) <= 0) return;
+    if (!bossCore || bossCore.team === 'player') return;
 
     const ctx = this.ctx;
-    for (const altar of engine.nodes) {
-      if (!altar.isBossSealAltar) continue;
-      const isPlayerHeld = altar.team === 'player';
-      const mx = (altar.x + bossCore.x) / 2;
-      const my = (altar.y + bossCore.y) / 2 + (altar.y < bossCore.y ? -26 : 26);
+    // Act 3 Obsidian Seal Altars tether chains
+    if (engine.bossId === 'obsidian_tyrant' && (bossCore.bossShieldLayers ?? 0) > 0) {
+      for (const altar of engine.nodes) {
+        if (!altar.isBossSealAltar) continue;
+        const isPlayerHeld = altar.team === 'player';
+        const mx = (altar.x + bossCore.x) / 2;
+        const my = (altar.y + bossCore.y) / 2 + (altar.y < bossCore.y ? -26 : 26);
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(altar.x, altar.y);
-      ctx.quadraticCurveTo(mx, my, bossCore.x, bossCore.y);
-      ctx.strokeStyle = isPlayerHeld ? 'rgba(255, 224, 102, 0.42)' : 'rgba(255, 78, 38, 0.52)';
-      ctx.lineWidth = isPlayerHeld ? 4 : 6;
-      ctx.setLineDash([12, 10]);
-      ctx.lineDashOffset = (isPlayerHeld ? -1 : 1) * this.animTime * 42;
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(altar.x, altar.y);
+        ctx.quadraticCurveTo(mx, my, bossCore.x, bossCore.y);
+        ctx.strokeStyle = isPlayerHeld ? 'rgba(255, 224, 102, 0.42)' : 'rgba(255, 78, 38, 0.52)';
+        ctx.lineWidth = isPlayerHeld ? 4 : 6;
+        ctx.setLineDash([12, 10]);
+        ctx.lineDashOffset = (isPlayerHeld ? -1 : 1) * this.animTime * 42;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
     }
+
+    // Act 2 Void Anchors tether chains
+    if (engine.bossId === 'void_lord') {
+      for (const anchor of engine.nodes) {
+        if (!anchor.isBossAnchor) continue;
+        const isPlayerHeld = anchor.team === 'player';
+        const mx = (anchor.x + bossCore.x) / 2;
+        const my = (anchor.y + bossCore.y) / 2 + (anchor.y < bossCore.y ? -28 : 28);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(anchor.x, anchor.y);
+        ctx.quadraticCurveTo(mx, my, bossCore.x, bossCore.y);
+        ctx.strokeStyle = isPlayerHeld ? 'rgba(110, 248, 190, 0.62)' : 'rgba(176, 94, 255, 0.52)';
+        ctx.lineWidth = isPlayerHeld ? 5 : 4;
+        ctx.setLineDash([10, 9]);
+        ctx.lineDashOffset = (isPlayerHeld ? -1 : 1) * this.animTime * 48;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    }
+  }
+
+  private drawEternalWinterKeepCartoon(n: NodeState): void {
+    const ctx = this.ctx;
+    const frostPulse = 0.78 + Math.sin(this.animTime * 3.8) * 0.22;
+    const isPlayerOwned = n.team === 'player';
+
+    ctx.save();
+    // Frost aura ring
+    ctx.fillStyle = isPlayerOwned ? 'rgba(82, 212, 255, 0.28)' : `rgba(128, 228, 255, ${0.32 * frostPulse})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 16, 60, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#9beeff';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Icestone base plinth
+    ctx.fillStyle = '#47769c';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-46, 12);
+    ctx.lineTo(-40, -24);
+    ctx.lineTo(40, -24);
+    ctx.lineTo(46, 12);
+    ctx.quadraticCurveTo(0, 26, -46, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Twin crystal ice spires
+    for (const side of [-1, 1]) {
+      const tx = side * 32;
+      ctx.fillStyle = '#8ad6f5';
+      ctx.beginPath();
+      ctx.moveTo(tx - 12, 6);
+      ctx.lineTo(tx - 10, -40);
+      ctx.lineTo(tx, -64);
+      ctx.lineTo(tx + 10, -40);
+      ctx.lineTo(tx + 12, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Gleaming snow highlight
+      ctx.fillStyle = '#ebfbff';
+      ctx.beginPath();
+      ctx.moveTo(tx - 8, -38);
+      ctx.lineTo(tx, -60);
+      ctx.lineTo(tx + 3, -38);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Central grand glacier keep
+    ctx.fillStyle = '#6dbbe6';
+    ctx.beginPath();
+    ctx.moveTo(-24, 10);
+    ctx.lineTo(-22, -48);
+    ctx.lineTo(0, -76);
+    ctx.lineTo(22, -48);
+    ctx.lineTo(24, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Central radiant frost star crystal
+    ctx.fillStyle = '#e8fcff';
+    ctx.strokeStyle = '#38a6e8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -48);
+    ctx.lineTo(9, -34);
+    ctx.lineTo(0, -20);
+    ctx.lineTo(-9, -34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Frosted archway gate
+    ctx.fillStyle = '#1b3552';
+    ctx.beginPath();
+    ctx.arc(0, 8, 12, Math.PI, 0);
+    ctx.lineTo(12, 16);
+    ctx.lineTo(-12, 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#b4f2ff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawRiftThroneCartoon(n: NodeState): void {
+    const ctx = this.ctx;
+    const voidPulse = 0.75 + Math.sin(this.animTime * 5) * 0.25;
+    const isPlayerOwned = n.team === 'player';
+
+    ctx.save();
+    // Swirling void moat
+    ctx.fillStyle = isPlayerOwned ? 'rgba(92, 232, 196, 0.28)' : `rgba(146, 62, 245, ${0.34 * voidPulse})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 16, 60, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = isPlayerOwned ? '#68f2c8' : '#c67aff';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Runic obsidian base
+    ctx.fillStyle = '#2a1d3d';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-46, 12);
+    ctx.lineTo(-38, -22);
+    ctx.lineTo(38, -22);
+    ctx.lineTo(46, 12);
+    ctx.quadraticCurveTo(0, 25, -46, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Floating side obelisks
+    const hover = Math.sin(this.animTime * 3.6) * 4;
+    for (const side of [-1, 1]) {
+      const tx = side * 34;
+      ctx.fillStyle = '#432863';
+      ctx.beginPath();
+      ctx.moveTo(tx, -64 + hover * side);
+      ctx.lineTo(tx + 11, -34 + hover * side);
+      ctx.lineTo(tx, -6 + hover * side);
+      ctx.lineTo(tx - 11, -34 + hover * side);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isPlayerOwned ? '#75ffd6' : '#e4a8ff';
+      ctx.beginPath();
+      ctx.arc(tx, -34 + hover * side, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Central rift arch throne
+    ctx.fillStyle = '#382054';
+    ctx.beginPath();
+    ctx.moveTo(-24, 12);
+    ctx.lineTo(-22, -52);
+    ctx.lineTo(-10, -72);
+    ctx.lineTo(10, -72);
+    ctx.lineTo(22, -52);
+    ctx.lineTo(24, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Central swirling rift portal eye
+    const grad = ctx.createRadialGradient(0, -34, 2, 0, -34, 16);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.45, isPlayerOwned ? '#68f2c8' : '#d27cff');
+    grad.addColorStop(1, '#3b1069');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, -34, 13 * (0.92 + voidPulse * 0.1), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Gate
+    ctx.fillStyle = '#180d29';
+    ctx.beginPath();
+    ctx.arc(0, 8, 12, Math.PI, 0);
+    ctx.lineTo(12, 16);
+    ctx.lineTo(-12, 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#d494ff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawObsidianCitadelCartoon(n: NodeState): void {
@@ -1728,187 +1981,17 @@ export class GameRenderer {
   }
 
   private drawPendingSpells(engine: GameEngine): void {
-    const ctx = this.ctx;
-    for (const p of engine.pendingSpells) {
-      const progress = Math.max(0, Math.min(1, 1 - p.delay / p.maxDelay));
-      ctx.save();
-      ctx.translate(p.x, p.y);
-
-      if (p.spellId === 'shadow_rain') {
-        ctx.fillStyle = 'rgba(155, 58, 235, 0.24)';
-        ctx.strokeStyle = '#c46bff';
-        ctx.lineWidth = 3.2;
-        ctx.beginPath();
-        ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.strokeStyle = '#ff6aa8';
-        ctx.lineWidth = 3.2;
-        ctx.beginPath();
-        ctx.arc(0, 0, p.radius * (1 - progress * 0.85), 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.font = '900 12.5px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 3.5;
-        const txt = `🔮 暗影箭雨 ${p.delay.toFixed(1)}s`;
-        ctx.strokeText(txt, 0, -p.radius - 8);
-        ctx.fillStyle = '#f0c2ff';
-        ctx.fillText(txt, 0, -p.radius - 8);
-      } else if (p.spellId === 'boss_meteor') {
-        const pulse = 0.85 + Math.sin(this.animTime * 14) * 0.15;
-        ctx.fillStyle = `rgba(255, 42, 22, ${0.18 + progress * 0.2})`;
-        ctx.strokeStyle = '#ff3d24';
-        ctx.lineWidth = 4;
-        ctx.setLineDash([10, 6]);
-        ctx.beginPath();
-        ctx.arc(0, 0, p.radius * pulse, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Contracting impact ring
-        ctx.strokeStyle = '#ffdf5e';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, Math.max(8, p.radius * (1 - progress)), 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Falling magma meteor in the last 0.85s
-        if (p.delay <= 0.85) {
-          const ft = 1 - p.delay / 0.85;
-          const mx = (1 - ft) * 140;
-          const my = -(1 - ft) * 260;
-          ctx.strokeStyle = 'rgba(255, 122, 42, 0.72)';
-          ctx.lineWidth = 10;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(mx + 34, my - 62);
-          ctx.lineTo(mx, my);
-          ctx.stroke();
-          ctx.fillStyle = '#ff5724';
-          ctx.strokeStyle = INK;
-          ctx.lineWidth = 2.6;
-          ctx.beginPath();
-          ctx.arc(mx, my, 17, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-
-        ctx.font = '900 13.5px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 4;
-        const txt = `☄ 暴君陨石 ${p.delay.toFixed(1)}s`;
-        ctx.strokeText(txt, 0, -p.radius - 10);
-        ctx.fillStyle = '#ffbe70';
-        ctx.fillText(txt, 0, -p.radius - 10);
-      } else {
-        ctx.fillStyle = 'rgba(255, 80, 36, 0.22)';
-        ctx.strokeStyle = '#ff5a26';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.strokeStyle = '#ffdf6b';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(0, 0, p.radius * (1 - progress * 0.85), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
+    this.vfxRenderer.drawPendingSpells(
+      this.ctx,
+      engine.pendingSpells,
+      engine.edgeMap,
+      engine.nodeMap,
+      this.animTime
+    );
   }
 
   private drawParticles(engine: GameEngine): void {
-    const ctx = this.ctx;
-    for (const pt of engine.particles) {
-      const t = pt.life / pt.maxLife;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, t));
-
-      if (pt.kind === 'ring') {
-        const r = pt.size * (0.45 + (1 - t) * 0.75);
-        ctx.strokeStyle = pt.color;
-        ctx.lineWidth = 4 * t + 1;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (pt.kind === 'sword_clash') {
-        ctx.translate(pt.x, pt.y);
-        ctx.rotate(pt.rotation ?? 0);
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(-pt.size, -pt.size);
-        ctx.lineTo(pt.size, pt.size);
-        ctx.moveTo(pt.size, -pt.size);
-        ctx.lineTo(-pt.size, pt.size);
-        ctx.stroke();
-        ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (pt.kind === 'smoke') {
-        ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.size * (1.2 - t * 0.4), 0, Math.PI * 2);
-        ctx.fill();
-      } else if (pt.kind === 'meteor_fall') {
-        ctx.fillStyle = '#ff6a2b';
-        ctx.strokeStyle = '#fff08a';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      } else if (pt.kind === 'lightning_arc' && pt.tx !== undefined && pt.ty !== undefined) {
-        const midX = (pt.x + pt.tx) / 2 + (Math.random() - 0.5) * 18;
-        const midY = (pt.y + pt.ty) / 2 + (Math.random() - 0.5) * 18;
-        ctx.strokeStyle = pt.color;
-        ctx.lineWidth = pt.size + 1.5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(pt.x, pt.y);
-        ctx.lineTo(midX, midY);
-        ctx.lineTo(pt.tx, pt.ty);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = Math.max(1.2, pt.size * 0.5);
-        ctx.stroke();
-      } else if (pt.kind === 'teleport_beam' && pt.tx !== undefined && pt.ty !== undefined) {
-        const cx = (pt.x + pt.tx) / 2;
-        const cy = Math.min(pt.y, pt.ty) - 90;
-        ctx.strokeStyle = pt.color;
-        ctx.lineWidth = pt.size * t + 2;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(pt.x, pt.y);
-        ctx.quadraticCurveTo(cx, cy, pt.tx, pt.ty);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = Math.max(1.5, pt.size * 0.35 * t);
-        ctx.stroke();
-      } else if (pt.kind === 'float_text' && pt.text) {
-        ctx.font = '900 15px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 4;
-        ctx.strokeText(pt.text, pt.x, pt.y);
-        ctx.fillStyle = pt.color;
-        ctx.fillText(pt.text, pt.x, pt.y);
-      } else {
-        ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.size * t + 1, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
+    this.vfxRenderer.drawLegacyParticles(this.ctx, engine.particles, this.animTime);
   }
 
   private drawDragPreview(engine: GameEngine, input: InputController): void {
@@ -2058,9 +2141,10 @@ export class GameRenderer {
 
     // Mode 1: Road-snapping spells (Tailwind / Thorns)
     if (tpl.targetMode === 'road_edge') {
+      const snapDist = 60 * Math.max(1, engine.worldWidth / WORLD_WIDTH);
       const snapped = input.hoverEdgeId
         ? engine.edgeMap.get(input.hoverEdgeId) ?? null
-        : engine.findNearestEdge(input.hoverWorld, 60)?.edge ?? null;
+        : engine.findNearestEdge(input.hoverWorld, snapDist)?.edge ?? null;
       if (snapped) {
         const a = engine.nodeMap.get(snapped.from);
         const b = engine.nodeMap.get(snapped.to);

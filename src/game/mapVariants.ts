@@ -24,7 +24,14 @@ export function createMapVariantConfig(
 ): MapVariantConfig {
   const s = Math.abs(Math.floor(seed)) >>> 0;
   const mirrorX = allowMirror ? s % 2 === 1 : false;
-  const theme = ACT_THEMES[act];
+  const theme: TerrainTheme =
+    mapId === 'eternal_winter_keep'
+      ? 'boss_frost'
+      : mapId === 'rift_throne'
+        ? 'boss_void'
+        : mapId === 'obsidian_citadel'
+          ? 'boss_obsidian'
+          : ACT_THEMES[act];
   const swapSeed = (s >>> 1) % 1000;
   const neutralScale = ACT_NEUTRAL_SCALE[act];
   const variantKey = `${mapId}_a${act}_m${mirrorX ? 1 : 0}_s${swapSeed}`;
@@ -47,10 +54,11 @@ export function applyMapVariant(base: MapBlueprint, variant?: MapVariantConfig):
   const nodes = base.nodes.map((n) => ({ ...n }));
   const edges = base.edges.map((e) => ({ ...e }));
 
-  // 1. Horizontal mirror (strict geometric symmetry across x = WORLD_WIDTH / 2)
+  // 1. Horizontal mirror (strict geometric symmetry across x = mapWidth / 2)
+  const mapWidth = base.width ?? WORLD_WIDTH;
   if (variant.mirrorX) {
     for (const n of nodes) {
-      n.x = WORLD_WIDTH - n.x;
+      n.x = mapWidth - n.x;
     }
     for (const e of edges) {
       if (e.curve) e.curve = -e.curve;
@@ -76,10 +84,10 @@ export function applyMapVariant(base: MapBlueprint, variant?: MapVariantConfig):
   }
 
   // Rotate neutral altar buff deterministically based on swapSeed for fresh tactical priorities
-  // (skip Boss Rune Seal Altars so their dedicated boss-fight buffs stay intact)
+  // (skip Boss Rune Seal Altars & Boss Anchor nodes so dedicated boss-fight mechanics stay intact)
   let altarIdx = 0;
   for (const n of nodes) {
-    if (n.team === 'neutral' && n.type === 'altar' && !n.isBossSealAltar) {
+    if (n.team === 'neutral' && n.type === 'altar' && !n.isBossSealAltar && !n.isBossAnchor) {
       n.altarBuff = ALTAR_BUFFS[(variant.swapSeed + altarIdx) % ALTAR_BUFFS.length];
       altarIdx++;
     }
