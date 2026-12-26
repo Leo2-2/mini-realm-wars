@@ -2,6 +2,7 @@ import { sound } from './audio';
 import { NODE_CONFIG, WORLD_HEIGHT, WORLD_WIDTH } from './constants';
 import { GameEngine } from './engine';
 import { sampleQuadCurve } from './maps';
+import { getSpellDef } from './spells';
 import { NodeState, SpellId, Vec2 } from './types';
 
 export interface DragVisualState {
@@ -38,6 +39,8 @@ export class InputController {
   };
 
   public armedSpell: SpellId | null = null;
+  public teleportSourceNodeId: string | null = null;
+  public hoverEdgeId: string | null = null;
   public hoverWorld: Vec2 = { x: -999, y: -999 };
   public inspectedNodeId: string | null = null;
 
@@ -45,6 +48,7 @@ export class InputController {
   private activePointerId: number | null = null;
   private downNodeId: string | null = null;
   private movedFar = false;
+  private teleportDragging = false;
   private lastTapNodeId: string | null = null;
   private lastTapTime = 0;
 
@@ -80,6 +84,9 @@ export class InputController {
 
   public setArmedSpell(spell: SpellId | null): void {
     this.armedSpell = spell;
+    this.teleportSourceNodeId = null;
+    this.teleportDragging = false;
+    this.hoverEdgeId = null;
     this.onSpellArmChange(spell);
   }
 
@@ -190,6 +197,7 @@ export class InputController {
     this.activePointerId = null;
     this.downNodeId = null;
     this.movedFar = false;
+    this.teleportDragging = false;
   }
 
   private bindEvents(): void {
@@ -213,8 +221,54 @@ export class InputController {
       }
       if (this.engine.result) return;
 
-      // Cast armed spell on tap
+      // Handle armed spells
       if (this.armedSpell) {
+        const def = getSpellDef(this.armedSpell);
+
+        // Two-node spell (Void Teleport): supports BOTH tap-source->tap-dest AND drag-source->dest
+        if (def.targetMode === 'two_nodes') {
+          const hitN = this.hitNode(pos, 18);
+          if (!this.teleportSourceNodeId) {
+            if (hitN && hitN.team === 'player') {
+              this.teleportSourceNodeId = hitN.id;
+              this.teleportDragging = true;
+              this.activePointerId = e.pointerId;
+              this.canvas.setPointerCapture(e.pointerId);
+              this.pointerDownPos = pos;
+              this.movedFar = false;
+              sound.playChainSelect(2);
+              this.onToast('已锁定传送起点：点击或直接拖向目标据点释放！');
+            } else {
+              this.onToast('请先点击一个己方据点作为虚空传送起点');
+            }
+            return;
+          }
+
+          if (!hitN) {
+            this.teleportSourceNodeId = null;
+            this.onToast('已取消起点选择，请重新点击己方起点据点');
+            return;
+          }
+          if (hitN.id === this.teleportSourceNodeId) {
+            this.teleportSourceNodeId = null;
+            this.onToast('已取消传送起点选择');
+            return;
+          }
+
+          const res = this.engine.castSpell(
+            this.armedSpell,
+            pos,
+            hitN.id,
+            this.teleportSourceNodeId
+          );
+          if (res.ok) {
+            this.setArmedSpell(null);
+          } else if (res.msg) {
+            this.onToast(res.msg);
+          }
+          return;
+        }
+
         const hitN = this.hitNode(pos, 16);
         const res = this.engine.castSpell(this.armedSpell, pos, hitN?.id);
         if (res.ok) {
@@ -261,10 +315,30 @@ export class InputController {
     this.canvas.addEventListener('pointermove', (e) => {
       const pos = this.screenToWorld(e.clientX, e.clientY);
       this.hoverWorld = pos;
+
+      if (this.armedSpell) {
+        const def = getSpellDef(this.armedSpell);
+        if (def.targetMode === 'road_edge') {
+          const nearest = this.engine.findNearestEdge(pos, 60);
+          this.hoverEdgeId = nearest?.edge.id ?? null;
+        } else {
+          this.hoverEdgeId = null;
+        }
+      } else {
+        this.hoverEdgeId = null;
+      }
+
       if (this.activePointerId !== e.pointerId) return;
 
-      if (this.pointerDownPos && Math.hypot(pos.x - this.pointerDownPos.x, pos.y - this.pointerDownPos.y) > 12) {
+      if (
+        this.pointerDownPos &&
+        Math.hypot(pos.x - this.pointerDownPos.x, pos.y - this.pointerDownPos.y) > 12
+      ) {
         this.movedFar = true;
+      }
+
+      if (this.teleportDragging) {
+        return;
       }
 
       if (!this.drag.active) return;
@@ -273,23 +347,23 @@ export class InputController {
       const hover = this.hitNode(pos, 14);
       this.drag.hoverNodeId = hover?.id ?? null;
 
-      // Multi-node chain swipe: passing over additional friendly nodes adds them unless locking a 1-to-1 supply line!
       if (hover && hover.team === 'player' && !this.drag.chainIds.includes(hover.id)) {
-        // Wait briefly before chaining when hovering only 1 node? No: chain immediately ONLY if we drag *through*
-        // We allow 1-to-1 hover supply lock on the hovered target (so keep hover as target, and chain when user moves out of hover!)
         if (this.drag.chainIds.length >= 2) {
           this.drag.chainIds.push(hover.id);
           sound.playChainSelect(this.drag.chainIds.length - 1);
         } else if (this.drag.supplyHoverTargetId && this.drag.supplyHoverTargetId !== hover.id) {
-          // User swept past a friendly node onto another node -> convert previous friendly node into chain!
           const prevFriendly = this.drag.supplyHoverTargetId;
           if (!this.drag.chainIds.includes(prevFriendly)) {
             this.drag.chainIds.push(prevFriendly);
             sound.playChainSelect(this.drag.chainIds.length - 1);
           }
         }
-      } else if (!hover && this.drag.supplyHoverTargetId && !this.drag.supplyLocked && this.drag.supplyHoverProgress < 0.75) {
-        // Swept THROUGH a friendly node toward an enemy/neutral target -> add that swept friendly node to chain!
+      } else if (
+        !hover &&
+        this.drag.supplyHoverTargetId &&
+        !this.drag.supplyLocked &&
+        this.drag.supplyHoverProgress < 0.75
+      ) {
         const sweptId = this.drag.supplyHoverTargetId;
         if (!this.drag.chainIds.includes(sweptId)) {
           this.drag.chainIds.push(sweptId);
@@ -304,13 +378,38 @@ export class InputController {
       if (this.activePointerId !== e.pointerId) return;
       const pos = this.screenToWorld(e.clientX, e.clientY);
 
+      // Complete Void Teleport drag gesture if user dragged from source to target node!
+      if (this.teleportDragging && this.armedSpell && this.teleportSourceNodeId) {
+        const wasDrag = this.movedFar;
+        const srcId = this.teleportSourceNodeId;
+        this.activePointerId = null;
+        this.pointerDownPos = null;
+        this.movedFar = false;
+        this.teleportDragging = false;
+
+        if (wasDrag) {
+          const target = this.hitNode(pos, 24);
+          if (target && target.id !== srcId) {
+            const res = this.engine.castSpell(this.armedSpell, pos, target.id, srcId);
+            if (res.ok) {
+              this.setArmedSpell(null);
+            } else if (res.msg) {
+              this.onToast(res.msg);
+            }
+          }
+        }
+        return;
+      }
+
       if (!this.movedFar) {
-        // Clean tap (not a drag)
         const tapped = this.downNodeId ? this.engine.nodeMap.get(this.downNodeId) ?? null : null;
         if (tapped) {
           const now = performance.now();
-          if (tapped.team === 'player' && this.lastTapNodeId === tapped.id && now - this.lastTapTime < 340) {
-            // Double-tap friendly node to quick-upgrade!
+          if (
+            tapped.team === 'player' &&
+            this.lastTapNodeId === tapped.id &&
+            now - this.lastTapTime < 340
+          ) {
             if (this.engine.upgradeNode(tapped.id, 'player')) {
               this.lastTapNodeId = null;
             }
@@ -325,23 +424,24 @@ export class InputController {
         return;
       }
 
-      // Drag release
       if (this.drag.active) {
         const target = this.hitNode(pos, 22);
         if (target) {
-          // Case 1: 0.45s hover locked -> toggle persistent friendly supply line (create or cancel same-direction line)
           if (
             this.drag.supplyLocked &&
             this.drag.chainIds.length === 1 &&
             target.team === 'player' &&
             target.id === this.drag.supplyHoverTargetId
           ) {
-            const toggleRes = this.engine.toggleSupplyLine(this.drag.chainIds[0], target.id, 'player');
+            const toggleRes = this.engine.toggleSupplyLine(
+              this.drag.chainIds[0],
+              target.id,
+              'player'
+            );
             if (toggleRes === 'removed') {
               this.onToast('已取消该条持久补给线');
             }
           } else {
-            // Case 2: Standard 50% dispatch from all chained friendly nodes (auto-redirects to front blocker if behind enemy lines)
             let sentAny = 0;
             for (const srcId of this.drag.chainIds) {
               if (srcId === target.id) continue;

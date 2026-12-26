@@ -1,17 +1,21 @@
 import { MAPS } from './maps';
+import { createMapVariantConfig } from './mapVariants';
+import { getRelicDef, getRelicsByRarity, isValidRelicId, RELIC_RARITY_META } from './relics';
 import {
+  ACT_META,
   ADVENTURE_EVENTS,
   BATTLE_GOLD_REWARDS,
-  BOSS_PREVIEW_INFO,
   CAMP_CONFIG,
+  computeEnemyBoost,
+  EXPEDITION_MAX_ACTS,
   EXPEDITION_MAX_DEPTH,
   RUN_DEFAULTS,
   SHOP_PRICES,
-  SPELL_LEVEL_CONFIG,
 } from './runData';
 import {
   BattleConfig,
   EventChoice,
+  ExpeditionAct,
   ExpeditionNode,
   ExpeditionNodeType,
   PendingEventState,
@@ -22,16 +26,16 @@ import {
   ShopItem,
   SpellLevel,
 } from './runTypes';
-import { AiPersonality, BattleStats, DifficultyId, SpellId } from './types';
+import {
+  getSpellDef,
+  getSpellSpec,
+  isValidSpellId,
+  SIGNATURE_SPELL_ID,
+  UNIVERSAL_SPELL_IDS,
+} from './spells';
+import { AiPersonality, BattleStats, DifficultyId, RelicId, RelicRarity, SpellId, UniversalSpellId } from './types';
 
 export const ACTIVE_RUN_STORAGE_KEY = 'mini_realm_wars_active_run_v1';
-
-const SPELL_IDS: readonly SpellId[] = ['holy_shield', 'meteor', 'frost_nova'];
-const SPELL_META: Record<SpellId, { name: string; icon: string }> = {
-  holy_shield: { name: '圣光壁垒', icon: '🛡' },
-  meteor: { name: '烈焰陨石', icon: '☄' },
-  frost_nova: { name: '极寒冰封', icon: '❄' },
-};
 
 const PERSONALITY_ROTATION: readonly AiPersonality[] = ['expander', 'raider', 'turtle'];
 const PERSONALITY_LABEL: Record<AiPersonality, string> = {
@@ -41,8 +45,26 @@ const PERSONALITY_LABEL: Record<AiPersonality, string> = {
 };
 
 const VALID_DIFFICULTIES: readonly DifficultyId[] = ['casual', 'standard', 'hard', 'master'];
-const VALID_ACTIVE_PHASES: readonly RunPhase[] = ['map', 'battle', 'reward', 'camp', 'shop', 'event'];
+const VALID_ACTIVE_PHASES: readonly RunPhase[] = [
+  'starter_spell',
+  'map',
+  'battle',
+  'reward',
+  'boss_reward',
+  'camp',
+  'shop',
+  'event',
+];
 const VALID_NODE_TYPES: readonly ExpeditionNodeType[] = ['battle', 'elite', 'event', 'camp', 'shop', 'boss'];
+
+const ACT1_BATTLE_MAPS = ['emerald_valley', 'windmill_cross', 'spire_cloister', 'frostmoon_isles', 'twin_bridges'];
+const ACT1_ELITE_MAPS = ['twin_bridges', 'iron_bastion', 'spire_cloister', 'windmill_cross'];
+
+const ACT2_BATTLE_MAPS = ['twin_bridges', 'spire_cloister', 'iron_bastion', 'frostmoon_isles', 'three_crowns', 'windmill_cross'];
+const ACT2_ELITE_MAPS = ['three_crowns', 'triad_citadel', 'iron_bastion', 'twin_bridges'];
+
+const ACT3_BATTLE_MAPS = ['iron_bastion', 'frostmoon_isles', 'three_crowns', 'triad_citadel', 'spire_cloister', 'windmill_cross'];
+const ACT3_ELITE_MAPS = ['triad_citadel', 'three_crowns', 'iron_bastion', 'frostmoon_isles'];
 
 function randInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -66,9 +88,12 @@ function cloneRun(run: RunState): RunState {
     ...run,
     nodes: run.nodes.map((n) => ({
       ...n,
+      mapVariant: n.mapVariant ? { ...n.mapVariant } : undefined,
       enemyPersonalities: [...n.enemyPersonalities],
       nextIds: [...n.nextIds],
     })),
+    equippedSpells: [...run.equippedSpells],
+    starterSpellChoices: [...run.starterSpellChoices],
     spellLevels: { ...run.spellLevels },
     relics: [...run.relics],
     usedEventIds: [...run.usedEventIds],
@@ -112,7 +137,6 @@ function chooseLayerTypes(depth: number): ExpeditionNodeType[] {
     return shuffle(types);
   }
   if (depth === 4) {
-    // Act 1 mini-climax: guaranteed elite + safe battle branch
     const count = randInt(2, 3);
     const types: ExpeditionNodeType[] = ['elite', 'battle'];
     if (count === 3) {
@@ -121,7 +145,6 @@ function chooseLayerTypes(depth: number): ExpeditionNodeType[] {
     return shuffle(types);
   }
   if (depth === 5) {
-    // First supply hub: guaranteed camp + goblin shop
     const count = randInt(2, 3);
     const types: ExpeditionNodeType[] = ['camp', 'shop'];
     if (count === 3) {
@@ -130,7 +153,6 @@ function chooseLayerTypes(depth: number): ExpeditionNodeType[] {
     return shuffle(types);
   }
   if (depth === 6 || depth === 7) {
-    // Mid-expedition push: battles, events, and occasional elite
     const count = randInt(2, 3);
     const types: ExpeditionNodeType[] = [
       depth === 7 ? 'elite' : 'battle',
@@ -142,7 +164,6 @@ function chooseLayerTypes(depth: number): ExpeditionNodeType[] {
     return shuffle(types);
   }
   if (depth === 8) {
-    // Second supply checkpoint before late-game gauntlet
     const count = randInt(2, 3);
     const types: ExpeditionNodeType[] = ['camp', 'shop'];
     if (count === 3) {
@@ -151,7 +172,6 @@ function chooseLayerTypes(depth: number): ExpeditionNodeType[] {
     return shuffle(types);
   }
   if (depth === 9) {
-    // Late-game high-intensity zone: guaranteed elite
     const count = randInt(2, 3);
     const types: ExpeditionNodeType[] = ['elite', 'battle'];
     if (count === 3) {
@@ -160,7 +180,6 @@ function chooseLayerTypes(depth: number): ExpeditionNodeType[] {
     return shuffle(types);
   }
   if (depth === 10) {
-    // Pre-finale gauntlet
     const count = randInt(2, 3);
     const types: ExpeditionNodeType[] = ['elite', Math.random() < 0.55 ? 'battle' : 'event'];
     if (count === 3) {
@@ -169,7 +188,6 @@ function chooseLayerTypes(depth: number): ExpeditionNodeType[] {
     return shuffle(types);
   }
   if (depth === EXPEDITION_MAX_DEPTH - 1) {
-    // Final preparation before Boss
     return shuffle<ExpeditionNodeType>(['camp', 'shop']);
   }
   return ['boss'];
@@ -210,13 +228,12 @@ function selectLayerEdgeTemplate(n: number, m: number): number[][] {
       [[0], [0, 1], [1, 2]],
     ]);
   }
-  // Defensive monotonic fallback for any unexpected (n, m)
   const edges: number[][] = [];
   let cursor = 0;
   for (let u = 0; u < n; u++) {
     const nextCursor = Math.min(m - 1, Math.floor(((u + 1) * m) / n));
     const targets: number[] = [];
-    for (let v = cursor; v <= Math.max(cursor, nextCursor - (u < n - 1 ? 0 : 0)); v++) {
+    for (let v = cursor; v <= Math.max(cursor, nextCursor); v++) {
       targets.push(v);
     }
     if (targets.length === 0) targets.push(cursor);
@@ -226,63 +243,71 @@ function selectLayerEdgeTemplate(n: number, m: number): number[][] {
   return edges;
 }
 
-export function generateExpeditionGraph(difficulty: DifficultyId): ExpeditionNode[] {
+export function generateExpeditionGraph(
+  difficulty: DifficultyId,
+  act: ExpeditionAct = 1
+): ExpeditionNode[] {
   const diffOffset = Math.max(0, VALID_DIFFICULTIES.indexOf(difficulty));
-  const earlyBattleMaps = ['emerald_valley', 'twin_bridges'];
-  const midBattleRotation = shuffle(['emerald_valley', 'twin_bridges', 'three_crowns']);
-  const eliteRotation = shuffle(['twin_bridges', 'three_crowns', 'emerald_valley']);
+  const battlePool = shuffle(
+    act === 1 ? ACT1_BATTLE_MAPS : act === 2 ? ACT2_BATTLE_MAPS : ACT3_BATTLE_MAPS
+  );
+  const elitePool = shuffle(
+    act === 1 ? ACT1_ELITE_MAPS : act === 2 ? ACT2_ELITE_MAPS : ACT3_ELITE_MAPS
+  );
+  const actMeta = ACT_META[act];
 
-  let midBattleCursor = 0;
+  let battleCursor = 0;
   let eliteCursor = 0;
-  let personalityCursor = diffOffset;
+  let personalityCursor = diffOffset + act * 2;
+  let variantSeedBase = randInt(100, 99999);
 
   const layers: ExpeditionNode[][] = [];
 
   for (let depth = 1; depth <= EXPEDITION_MAX_DEPTH; depth++) {
     const types = chooseLayerTypes(depth);
-    const depth1Maps = shuffle(earlyBattleMaps);
     const layerNodes: ExpeditionNode[] = [];
 
     for (let lane = 0; lane < types.length; lane++) {
       const type = types[lane];
-      const id = `d${depth}_l${lane}`;
+      const id = `a${act}_d${depth}_l${lane}`;
       let mapId = '';
+      let mapVariant: ExpeditionNode['mapVariant'];
       let enemyPersonalities: AiPersonality[] = [];
       let title = '';
       let subtitle = '';
 
       if (type === 'battle' || type === 'elite' || type === 'boss') {
         if (type === 'boss') {
-          mapId = 'three_crowns';
+          mapId = actMeta.bossMapId;
         } else if (type === 'elite') {
-          mapId = eliteRotation[eliteCursor % eliteRotation.length];
+          mapId = elitePool[eliteCursor % elitePool.length];
           eliteCursor++;
-        } else if (depth === 1) {
-          mapId = depth1Maps[lane % depth1Maps.length];
-        } else if (depth <= 3) {
-          mapId = earlyBattleMaps[(depth + lane + diffOffset) % earlyBattleMaps.length];
         } else {
-          mapId = midBattleRotation[midBattleCursor % midBattleRotation.length];
-          midBattleCursor++;
+          mapId = battlePool[battleCursor % battlePool.length];
+          battleCursor++;
         }
 
         const mapBp = MAPS.find((m) => m.id === mapId) ?? MAPS[0];
         mapId = mapBp.id;
 
+        variantSeedBase += 17 + depth * 3 + lane * 5;
+        mapVariant = createMapVariantConfig(mapId, act, variantSeedBase, type !== 'boss' || act !== 1);
+
         if (type === 'boss') {
           enemyPersonalities = mapBp.enemies.length === 2 ? ['raider', 'turtle'] : ['raider'];
-          title = '终局守关战';
-          subtitle = '三王逐鹿 · 黑曜暴君（2C 预览）';
+          title = actMeta.boss.title;
+          subtitle = `${mapBp.name} · ${mapBp.modeTag} · 幕底 Boss`;
         } else {
           enemyPersonalities = buildEnemyPersonalities(mapBp.enemies.length, personalityCursor);
           personalityCursor++;
           const aiDesc = enemyPersonalities.map((p) => PERSONALITY_LABEL[p]).join(' / ');
+          const mirrorTag = mapVariant.mirrorX ? '镜像' : '';
           if (type === 'elite') {
             title = `精英 · ${mapBp.name}`;
-            subtitle = `${mapBp.modeTag} · ${aiDesc} · 赏金 ${BATTLE_GOLD_REWARDS.elite}G`;
+            subtitle = `${mapBp.modeTag}${mirrorTag ? `(${mirrorTag})` : ''} · ${aiDesc} · ${BATTLE_GOLD_REWARDS.elite}G`;
           } else {
             title = mapBp.name;
-            subtitle = `${mapBp.modeTag} · ${aiDesc}`;
+            subtitle = `${mapBp.modeTag}${mirrorTag ? `(${mirrorTag})` : ''} · ${aiDesc}`;
           }
         }
       } else if (type === 'camp') {
@@ -290,7 +315,7 @@ export function generateExpeditionGraph(difficulty: DifficultyId): ExpeditionNod
         subtitle = '休整回复红心 · 精炼升级法术';
       } else if (type === 'shop') {
         title = '哥布林商队';
-        subtitle = '法术升级 · 生命灵药 · 援军密令';
+        subtitle = '稀有/普通圣物 · 法术升级 · 灵药';
       } else {
         title = '未知奇遇';
         subtitle = '随机事件 · 抉择与机缘';
@@ -298,10 +323,12 @@ export function generateExpeditionGraph(difficulty: DifficultyId): ExpeditionNod
 
       layerNodes.push({
         id,
+        act,
         depth,
         lane,
         type,
         mapId,
+        mapVariant,
         enemyPersonalities,
         title,
         subtitle,
@@ -328,26 +355,33 @@ export function generateExpeditionGraph(difficulty: DifficultyId): ExpeditionNod
 }
 
 export function startNewRun(difficulty: DifficultyId): RunState {
+  const starterChoices = shuffle(UNIVERSAL_SPELL_IDS).slice(0, 3) as UniversalSpellId[];
+  const act: ExpeditionAct = 1;
+
   const run: RunState = {
-    version: 1,
+    version: 2,
     runId: `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     difficulty,
+    act,
+    maxActs: EXPEDITION_MAX_ACTS,
     hearts: RUN_DEFAULTS.initialHearts,
     maxHearts: RUN_DEFAULTS.maxHearts,
     gold: RUN_DEFAULTS.initialGold,
     depth: 0,
     currentNodeId: null,
-    phase: 'map',
-    nodes: generateExpeditionGraph(difficulty),
+    phase: 'starter_spell',
+    nodes: generateExpeditionGraph(difficulty, act),
+    equippedSpells: [SIGNATURE_SPELL_ID],
+    starterSpellChoices: starterChoices,
     spellLevels: {
-      holy_shield: 1,
-      meteor: 1,
-      frost_nova: 1,
+      [SIGNATURE_SPELL_ID]: 1,
     },
     relics: [],
+    elitesCleared: 0,
+    bossesCleared: 0,
     nextBattleBonusTroops: 0,
     usedEventIds: [],
-    bossPreview: { ...BOSS_PREVIEW_INFO },
+    bossPreview: { ...ACT_META[act].boss },
     pendingRewards: [],
     pendingShop: null,
     pendingEvent: null,
@@ -355,6 +389,8 @@ export function startNewRun(difficulty: DifficultyId): RunState {
     stats: {
       battlesWon: 0,
       elitesWon: 0,
+      bossesWon: 0,
+      relicsCollected: 0,
       retriesUsed: 0,
       totalGoldEarned: 0,
       totalRoadKills: 0,
@@ -366,8 +402,23 @@ export function startNewRun(difficulty: DifficultyId): RunState {
   return run;
 }
 
+export function pickStarterSpell(run: RunState, spellId: UniversalSpellId): RunState {
+  if (run.phase !== 'starter_spell') return run;
+  if (!run.starterSpellChoices.includes(spellId)) return run;
+
+  const next = cloneRun(run);
+  next.equippedSpells = [SIGNATURE_SPELL_ID, spellId];
+  next.spellLevels = {
+    [SIGNATURE_SPELL_ID]: 1,
+    [spellId]: 1,
+  };
+  next.phase = 'map';
+  saveActiveRun(next);
+  return next;
+}
+
 export function getReachableNodeIds(run: RunState): string[] {
-  if (run.phase === 'summary') return [];
+  if (run.phase === 'summary' || run.phase === 'starter_spell') return [];
   if (run.currentNodeId === null) {
     return run.nodes.filter((n) => n.depth === 1).map((n) => n.id);
   }
@@ -380,83 +431,205 @@ export function getReachableNodeIds(run: RunState): string[] {
   return current.nextIds.filter((id) => nodeIds.has(id));
 }
 
-function getUnmaxedSpells(spellLevels: Record<SpellId, SpellLevel>): SpellId[] {
-  return SPELL_IDS.filter((id) => spellLevels[id] < 3);
+export function getSpellLevel(run: RunState, spellId: SpellId): SpellLevel {
+  return run.spellLevels[spellId] ?? 1;
 }
 
-function createShopItems(run: RunState, excludeSpellId?: SpellId): ShopItem[] {
-  const unmaxed = getUnmaxedSpells(run.spellLevels);
-  let slot1: ShopItem;
+export function getUnmaxedEquippedSpells(run: RunState): SpellId[] {
+  return run.equippedSpells.filter((id) => getSpellLevel(run, id) < 3);
+}
 
-  if (unmaxed.length > 0) {
-    const candidates =
-      excludeSpellId && unmaxed.length > 1
-        ? unmaxed.filter((id) => id !== excludeSpellId)
-        : unmaxed;
-    const spellId = pickRandom(candidates);
-    const currLv = run.spellLevels[spellId];
-    const targetLevel = Math.min(3, currLv + 1) as SpellLevel;
-    const spec = SPELL_LEVEL_CONFIG[spellId][targetLevel];
-    const meta = SPELL_META[spellId];
+function getUnownedRelics(run: RunState, rarity?: RelicRarity, excludeIds?: Set<RelicId>): RelicId[] {
+  const owned = new Set(run.relics);
+  const pool = rarity ? getRelicsByRarity(rarity) : [
+    ...getRelicsByRarity('common'),
+    ...getRelicsByRarity('rare'),
+    ...getRelicsByRarity('legendary'),
+  ];
+  return pool
+    .map((r) => r.id)
+    .filter((id) => !owned.has(id) && (!excludeIds || !excludeIds.has(id)));
+}
+
+function pickUnownedRelic(
+  run: RunState,
+  preferredOrder: readonly RelicRarity[],
+  excludeIds?: Set<RelicId>
+): RelicId | null {
+  for (const rarity of preferredOrder) {
+    const candidates = getUnownedRelics(run, rarity, excludeIds);
+    if (candidates.length > 0) {
+      return pickRandom(candidates);
+    }
+  }
+  return null;
+}
+
+function grantRelicToRun(run: RunState, relicId: RelicId): boolean {
+  if (run.relics.includes(relicId)) return false;
+  run.relics.push(relicId);
+  run.stats.relicsCollected += 1;
+  if (relicId === 'imperial_crown') {
+    run.maxHearts += 1;
+    run.hearts = Math.min(run.maxHearts, run.hearts + 1);
+  }
+  return true;
+}
+
+function makeRelicReward(relicId: RelicId, extraGold = 0): RewardOption {
+  const def = getRelicDef(relicId);
+  const rMeta = RELIC_RARITY_META[def.rarity];
+  return {
+    id: `reward_relic_${relicId}`,
+    kind: 'relic',
+    relicId,
+    relicRarity: def.rarity,
+    goldAmount: extraGold > 0 ? extraGold : undefined,
+    title: extraGold > 0 ? `${def.name}（附 +${extraGold}G）` : def.name,
+    subtitle: `${def.archetypeLabel} · ${def.desc}`,
+    badge: rMeta.label,
+    icon: def.rarity === 'legendary' ? '👑' : def.rarity === 'rare' ? '💎' : '🏺',
+  };
+}
+
+function makeSpellUpgradeReward(spellId: SpellId, currLv: SpellLevel): RewardOption {
+  const targetLevel = Math.min(3, currLv + 1) as SpellLevel;
+  const def = getSpellDef(spellId);
+  const spec = getSpellSpec(spellId, targetLevel);
+  return {
+    id: `reward_spell_${spellId}_${targetLevel}`,
+    kind: 'spell_upgrade',
+    spellId,
+    targetLevel,
+    title: `${def.name} Lv.${currLv} → Lv.${targetLevel}`,
+    subtitle: spec.upgradeDiff,
+    badge: `法术升阶 Lv.${targetLevel}`,
+    icon: def.icon,
+  };
+}
+
+function createShopItems(run: RunState, excludeIds?: Set<string>): ShopItem[] {
+  const usedRelics = new Set<RelicId>();
+  const excludeRelicSet = new Set<RelicId>();
+  if (excludeIds) {
+    for (const id of excludeIds) {
+      if (isValidRelicId(id)) excludeRelicSet.add(id);
+    }
+  }
+
+  // Slot 1: Rare Relic (preferred) -> fallback Common Relic -> fallback strong troops
+  let rareRelic = pickUnownedRelic(run, ['rare', 'common'], excludeRelicSet);
+  if (!rareRelic) rareRelic = pickUnownedRelic(run, ['rare', 'common']);
+  let slot1: ShopItem;
+  if (rareRelic) {
+    usedRelics.add(rareRelic);
+    const def = getRelicDef(rareRelic);
     slot1 = {
-      id: `shop_spell_${spellId}_${targetLevel}`,
-      kind: 'spell_upgrade',
-      spellId,
-      targetLevel,
-      price: SHOP_PRICES.spellUpgrade,
-      title: `${meta.name} Lv.${currLv} → Lv.${targetLevel}`,
-      subtitle: spec.upgradeDiff,
-      icon: meta.icon,
+      id: `shop_relic_${rareRelic}`,
+      kind: 'relic',
+      relicId: rareRelic,
+      relicRarity: def.rarity,
+      price: def.rarity === 'rare' ? SHOP_PRICES.rareRelic : SHOP_PRICES.commonRelic,
+      title: def.name,
+      subtitle: `[${RELIC_RARITY_META[def.rarity].label} · ${def.archetypeLabel}] ${def.desc}`,
+      icon: def.rarity === 'rare' ? '💎' : '🏺',
       sold: false,
     };
   } else {
     slot1 = {
-      id: 'shop_fullmax_supply_14',
+      id: 'shop_supply_order_14',
       kind: 'bonus_troops',
       troopAmount: 14,
       price: SHOP_PRICES.fullMaxSupplyOrder,
-      title: '强力征召密令（全满级特供）',
+      title: '精锐征召密令',
       subtitle: '下场战斗主城开局额外 +14 兵力',
       icon: '🚩',
       sold: false,
     };
   }
 
+  // Slot 2: Common Relic (preferred) -> fallback Rare Relic -> fallback troops
+  const excludeForSlot2 = new Set<RelicId>([...usedRelics, ...excludeRelicSet]);
+  let commonRelic = pickUnownedRelic(run, ['common', 'rare'], excludeForSlot2);
+  if (!commonRelic) commonRelic = pickUnownedRelic(run, ['common', 'rare'], usedRelics);
+  let slot2: ShopItem;
+  if (commonRelic) {
+    usedRelics.add(commonRelic);
+    const def = getRelicDef(commonRelic);
+    slot2 = {
+      id: `shop_relic_${commonRelic}`,
+      kind: 'relic',
+      relicId: commonRelic,
+      relicRarity: def.rarity,
+      price: def.rarity === 'rare' ? SHOP_PRICES.rareRelic : SHOP_PRICES.commonRelic,
+      title: def.name,
+      subtitle: `[${RELIC_RARITY_META[def.rarity].label} · ${def.archetypeLabel}] ${def.desc}`,
+      icon: def.rarity === 'rare' ? '💎' : '🏺',
+      sold: false,
+    };
+  } else {
+    slot2 = {
+      id: 'shop_bonus_troops_10',
+      kind: 'bonus_troops',
+      troopAmount: 10,
+      price: SHOP_PRICES.bonusTroops,
+      title: '前线援军令',
+      subtitle: '下场战斗主城开局额外 +10 兵力',
+      icon: '⚔',
+      sold: false,
+    };
+  }
+
+  // Slot 3: Equipped Spell Upgrade (fallback supply order)
+  const unmaxed = getUnmaxedEquippedSpells(run);
+  let slot3: ShopItem;
+  if (unmaxed.length > 0) {
+    const filtered =
+      excludeIds && unmaxed.length > 1
+        ? unmaxed.filter((id) => !excludeIds.has(id))
+        : unmaxed;
+    const spellId = pickRandom(filtered.length > 0 ? filtered : unmaxed);
+    const currLv = getSpellLevel(run, spellId);
+    const targetLevel = Math.min(3, currLv + 1) as SpellLevel;
+    const def = getSpellDef(spellId);
+    const spec = getSpellSpec(spellId, targetLevel);
+    slot3 = {
+      id: `shop_spell_${spellId}_${targetLevel}`,
+      kind: 'spell_upgrade',
+      spellId,
+      targetLevel,
+      price: SHOP_PRICES.spellUpgrade,
+      title: `${def.name} Lv.${currLv} → Lv.${targetLevel}`,
+      subtitle: spec.upgradeDiff,
+      icon: def.icon,
+      sold: false,
+    };
+  } else {
+    slot3 = {
+      id: 'shop_fullmax_supply_14',
+      kind: 'bonus_troops',
+      troopAmount: 14,
+      price: SHOP_PRICES.fullMaxSupplyOrder,
+      title: '强力征召密令（双法术满级特供）',
+      subtitle: '下场战斗主城开局额外 +14 兵力',
+      icon: '🚩',
+      sold: false,
+    };
+  }
+
+  // Slot 4: Heal Heart Elixir
   const fullHearts = run.hearts >= run.maxHearts;
-  const slot2: ShopItem = {
+  const slot4: ShopItem = {
     id: 'shop_heal_heart',
     kind: 'heal_heart',
     healAmount: 1,
     price: SHOP_PRICES.healHeart,
     title: '生命灵药',
-    subtitle: '回复 1 颗远征红心（不超过上限 3 颗）',
+    subtitle: `回复 1 颗远征红心（不超过当前上限 ${run.maxHearts} 颗）`,
     icon: '❤',
     sold: false,
     disabled: fullHearts,
     disabledReason: fullHearts ? '红心已满' : undefined,
-  };
-
-  const slot3: ShopItem = {
-    id: 'shop_bonus_troops_10',
-    kind: 'bonus_troops',
-    troopAmount: 10,
-    price: SHOP_PRICES.bonusTroops,
-    title: '前线援军令',
-    subtitle: '下场战斗主城开局额外 +10 兵力',
-    icon: '⚔',
-    sold: false,
-  };
-
-  const slot4: ShopItem = {
-    id: 'shop_relic_preview',
-    kind: 'relic_preview',
-    price: 0,
-    title: '稀有圣物槽位（Phase 2B 预告）',
-    subtitle: '将在 Phase 2B 实装 16 件远征圣物，敬请期待',
-    icon: '🏺',
-    sold: false,
-    disabled: true,
-    disabledReason: 'Phase 2B 解锁',
   };
 
   return [slot1, slot2, slot3, slot4];
@@ -490,7 +663,10 @@ function buildEventChoice(choice: EventChoice, run: RunState): EventChoice {
   };
 }
 
-function createPendingEvent(run: RunState, nodeId: string): { eventState: PendingEventState; usedEventIds: string[] } {
+function createPendingEvent(
+  run: RunState,
+  nodeId: string
+): { eventState: PendingEventState; usedEventIds: string[] } {
   let pool = ADVENTURE_EVENTS.filter((e) => !run.usedEventIds.includes(e.id));
   let nextUsed = [...run.usedEventIds];
   if (pool.length === 0) {
@@ -528,6 +704,7 @@ export function enterNode(run: RunState, nodeId: string): RunState {
   next.pendingShop = null;
   next.pendingEvent = null;
   next.lastBattleSummary = null;
+  next.lastRewardNote = undefined;
 
   if (node.type === 'battle' || node.type === 'elite' || node.type === 'boss') {
     next.phase = 'battle';
@@ -547,135 +724,275 @@ export function enterNode(run: RunState, nodeId: string): RunState {
   return next;
 }
 
+export function getNodeEnemyBoost(run: RunState, node: ExpeditionNode) {
+  const nodeType: 'battle' | 'elite' | 'boss' =
+    node.type === 'elite' ? 'elite' : node.type === 'boss' ? 'boss' : 'battle';
+  return computeEnemyBoost(run.act, nodeType, run.elitesCleared, run.bossesCleared);
+}
+
 export function buildBattleConfig(run: RunState, node: ExpeditionNode): BattleConfig {
   const nodeType: BattleConfig['nodeType'] =
     node.type === 'elite' ? 'elite' : node.type === 'boss' ? 'boss' : 'battle';
   return {
+    act: run.act,
     mapId: node.mapId,
+    mapVariant: node.mapVariant ? { ...node.mapVariant } : undefined,
     difficulty: run.difficulty,
     nodeType,
     depth: node.depth,
     enemyPersonalities: [...node.enemyPersonalities],
+    equippedSpells: [...run.equippedSpells],
     spellLevels: { ...run.spellLevels },
     bonusStartTroops: run.nextBattleBonusTroops,
     relicIds: [...run.relics],
+    enemyBoost: computeEnemyBoost(run.act, nodeType, run.elitesCleared, run.bossesCleared),
     eliteAffixes: [],
   };
 }
 
-function makeSpellUpgradeReward(spellId: SpellId, currLv: SpellLevel): RewardOption {
-  const targetLevel = Math.min(3, currLv + 1) as SpellLevel;
-  const spec = SPELL_LEVEL_CONFIG[spellId][targetLevel];
-  const meta = SPELL_META[spellId];
-  return {
-    id: `reward_spell_${spellId}_${targetLevel}`,
-    kind: 'spell_upgrade',
-    spellId,
-    targetLevel,
-    title: `${meta.name} Lv.${currLv} → Lv.${targetLevel}`,
-    subtitle: spec.upgradeDiff,
-    badge: `法术升阶 Lv.${targetLevel}`,
-    icon: meta.icon,
-  };
+function generateRewardOptions(run: RunState, nodeType: 'battle' | 'elite'): RewardOption[] {
+  const options: RewardOption[] = [];
+  const usedRelics = new Set<RelicId>();
+  const unmaxed = getUnmaxedEquippedSpells(run);
+
+  if (nodeType === 'elite') {
+    // Slot 1: Guaranteed Rare (70%) or Legendary (30%) relic
+    const rollLegend = Math.random() < 0.3;
+    const r1 = pickUnownedRelic(
+      run,
+      rollLegend ? ['legendary', 'rare', 'common'] : ['rare', 'legendary', 'common'],
+      usedRelics
+    );
+    if (r1) {
+      usedRelics.add(r1);
+      options.push(makeRelicReward(r1));
+    } else {
+      options.push({
+        id: 'reward_elite_gold_95',
+        kind: 'gold_cache',
+        goldAmount: 95,
+        title: '精英金库 +95 金币',
+        subtitle: '全圣物已集齐！改为收缴大额精英战备金库。',
+        badge: '全收集补偿',
+        icon: '💰',
+      });
+    }
+
+    // Slot 2: Spell upgrade or second relic
+    if (unmaxed.length > 0 && Math.random() < 0.55) {
+      const spId = pickRandom(unmaxed);
+      options.push(makeSpellUpgradeReward(spId, getSpellLevel(run, spId)));
+    } else {
+      const r2 = pickUnownedRelic(run, ['common', 'rare', 'legendary'], usedRelics);
+      if (r2) {
+        usedRelics.add(r2);
+        options.push(makeRelicReward(r2));
+      } else if (unmaxed.length > 0) {
+        const spId = pickRandom(unmaxed);
+        options.push(makeSpellUpgradeReward(spId, getSpellLevel(run, spId)));
+      }
+    }
+
+    // Slot 3: High-value utility
+    const eliteUtils: RewardOption[] = [
+      {
+        id: 'reward_elite_gold_70',
+        kind: 'gold_cache',
+        goldAmount: 70,
+        title: '精英赏金袋 +70 金币',
+        subtitle: '高额军费补给，用于哥布林商队直购稀有圣物或重随。',
+        badge: '精英军费',
+        icon: '💰',
+      },
+      {
+        id: 'reward_elite_vanguard_12_25',
+        kind: 'bonus_troops',
+        troopAmount: 12,
+        goldAmount: 25,
+        title: '精锐先锋队（+12 兵 & +25G）',
+        subtitle: '下场战斗主城开局额外 +12 兵力，并同步缴获 +25 金币。',
+        badge: '混合战备',
+        icon: '⚔',
+      },
+    ];
+    if (run.hearts < run.maxHearts) {
+      eliteUtils.push({
+        id: 'reward_elite_heal_1',
+        kind: 'heal_heart',
+        healAmount: 1,
+        title: '圣殿军医包（+1 红心）',
+        subtitle: `回复 1 颗远征红心（不超过当前上限 ${run.maxHearts} 颗）。`,
+        badge: '续航恢复',
+        icon: '❤',
+      });
+    }
+    options.push(pickRandom(eliteUtils));
+  } else {
+    // Normal battle:
+    // Slot 1: Relic (85% Common / 15% Rare)
+    const rollRare = Math.random() < 0.15;
+    const r1 = pickUnownedRelic(
+      run,
+      rollRare ? ['rare', 'common', 'legendary'] : ['common', 'rare', 'legendary'],
+      usedRelics
+    );
+    if (r1) {
+      usedRelics.add(r1);
+      options.push(makeRelicReward(r1));
+    }
+
+    // Slot 2: Equipped spell upgrade (if unmaxed) OR second relic
+    if (unmaxed.length > 0) {
+      const spId = pickRandom(unmaxed);
+      options.push(makeSpellUpgradeReward(spId, getSpellLevel(run, spId)));
+    } else {
+      const r2 = pickUnownedRelic(run, ['common', 'rare', 'legendary'], usedRelics);
+      if (r2) {
+        usedRelics.add(r2);
+        options.push(makeRelicReward(r2));
+      }
+    }
+
+    // Slot 3: Strategic supply OR 25% extra common relic
+    if (Math.random() < 0.25) {
+      const r3 = pickUnownedRelic(run, ['common', 'rare'], usedRelics);
+      if (r3) {
+        usedRelics.add(r3);
+        options.push(makeRelicReward(r3));
+      }
+    }
+
+    const goldAmt = randInt(35, 50);
+    const utils: RewardOption[] = [
+      {
+        id: `reward_gold_${goldAmt}`,
+        kind: 'gold_cache',
+        goldAmount: goldAmt,
+        title: `军需钱袋 +${goldAmt} 金币`,
+        subtitle: `额外获得 ${goldAmt} 金币，可用于哥布林商队采购圣物或刷新货架。`,
+        badge: '军费扩充',
+        icon: '💰',
+      },
+      {
+        id: 'reward_troops_9',
+        kind: 'bonus_troops',
+        troopAmount: 9,
+        title: '前线增援令（+9 兵）',
+        subtitle: '下场战斗主城开局额外集结 9 名初始士兵。',
+        badge: '开局增兵',
+        icon: '⚔',
+      },
+    ];
+    if (run.hearts < run.maxHearts) {
+      utils.push({
+        id: 'reward_heal_1',
+        kind: 'heal_heart',
+        healAmount: 1,
+        title: '战地包扎（+1 红心）',
+        subtitle: `回复 1 颗远征红心（不超过当前上限 ${run.maxHearts} 颗）。`,
+        badge: '回复生机',
+        icon: '❤',
+      });
+    }
+
+    for (const u of shuffle(utils)) {
+      if (options.length >= 3) break;
+      options.push(u);
+    }
+  }
+
+  return options.slice(0, 3);
 }
 
-function generateRewardOptions(run: RunState, nodeType: 'battle' | 'elite' | 'boss'): RewardOption[] {
-  const unmaxed = getUnmaxedSpells(run.spellLevels);
-
-  // Full-Lv.3 fallback: 3 non-empty fallback options
-  if (unmaxed.length === 0) {
-    const cacheGold = nodeType === 'elite' ? 75 : 55;
-    const slot1: RewardOption = {
-      id: `reward_fullmax_gold_${cacheGold}`,
-      kind: 'gold_cache',
-      goldAmount: cacheGold,
-      title: `战利品金库 +${cacheGold} 金币`,
-      subtitle: '全法术已满级，收缴敌军战备金库充实军费。',
-      badge: '满级金币补给',
-      icon: '💰',
-    };
-
-    const slot2: RewardOption =
-      run.hearts < run.maxHearts
-        ? {
-            id: 'reward_fullmax_heal_1',
-            kind: 'heal_heart',
-            healAmount: 1,
-            title: '圣殿军医包（+1 红心）',
-            subtitle: '回复 1 颗远征红心（不超过上限 3 颗）。',
-            badge: '续航恢复',
-            icon: '❤',
-          }
-        : {
-            id: 'reward_fullmax_troops_10',
-            kind: 'bonus_troops',
-            troopAmount: 10,
-            title: '战前增援令（+10 兵）',
-            subtitle: '下场战斗主城开局额外集结 10 名精锐士兵。',
-            badge: '先手优势',
-            icon: '⚔',
-          };
-
-    const slot3: RewardOption = {
-      id: 'reward_fullmax_vanguard_6_20',
-      kind: 'bonus_troops',
-      troopAmount: 6,
-      goldAmount: 20,
-      title: '精锐先锋队（+6 兵 & +20 金币）',
-      subtitle: '下场战斗开局额外 +6 兵力，并同步缴获 +20 金币。',
-      badge: '混合补给',
-      icon: '🛡',
-    };
-
-    return [slot1, slot2, slot3];
-  }
-
+function generateBossRewardOptions(run: RunState): RewardOption[] {
   const options: RewardOption[] = [];
-  const shuffledSpells = shuffle(unmaxed);
-  const spellPickCount = Math.min(2, shuffledSpells.length);
-  for (let i = 0; i < spellPickCount; i++) {
-    const id = shuffledSpells[i];
-    options.push(makeSpellUpgradeReward(id, run.spellLevels[id]));
+  const usedRelics = new Set<RelicId>();
+
+  // Slot 1: Guaranteed Legendary relic (fallback Rare + 90G)
+  const leg1 = pickUnownedRelic(run, ['legendary'], usedRelics);
+  if (leg1) {
+    usedRelics.add(leg1);
+    options.push(makeRelicReward(leg1));
+  } else {
+    const fallback1 = pickUnownedRelic(run, ['rare', 'common'], usedRelics);
+    if (fallback1) {
+      usedRelics.add(fallback1);
+      options.push(makeRelicReward(fallback1, 90));
+    } else {
+      options.push({
+        id: 'boss_fallback_gold_160',
+        kind: 'gold_cache',
+        goldAmount: 160,
+        title: '魔王宝库 +160 金币',
+        subtitle: '全圣物已集齐！直接收缴巨额魔王宝库金币。',
+        badge: '全收集补偿',
+        icon: '👑',
+      });
+    }
   }
 
-  const goldAmount = nodeType === 'elite' ? 45 : 30;
-  const utilities: RewardOption[] = [
-    {
-      id: `reward_gold_${goldAmount}`,
-      kind: 'gold_cache',
-      goldAmount,
-      title: `军需钱袋 +${goldAmount} 金币`,
-      subtitle: `额外获得 ${goldAmount} 金币，可用于哥布林商队采购或重随。`,
-      badge: '军费扩充',
-      icon: '💰',
-    },
-    {
-      id: 'reward_troops_8',
+  // Slot 2: 75% second Legendary relic / 25% Rare relic + 50G
+  const trySecondLegend = Math.random() < 0.75;
+  const r2 = trySecondLegend
+    ? pickUnownedRelic(run, ['legendary', 'rare', 'common'], usedRelics)
+    : pickUnownedRelic(run, ['rare', 'legendary', 'common'], usedRelics);
+  if (r2) {
+    usedRelics.add(r2);
+    const isLeg = getRelicDef(r2).rarity === 'legendary';
+    options.push(makeRelicReward(r2, isLeg ? 0 : 50));
+  } else {
+    options.push({
+      id: 'boss_fallback_vanguard',
       kind: 'bonus_troops',
-      troopAmount: 8,
-      title: '前线增援令（+8 兵）',
-      subtitle: '下场战斗主城开局额外获得 8 名初始士兵。',
-      badge: '开局增兵',
-      icon: '⚔',
-    },
-  ];
-  if (run.hearts < run.maxHearts) {
-    utilities.unshift({
-      id: 'reward_heal_1',
-      kind: 'heal_heart',
-      healAmount: 1,
-      title: '战地包扎（+1 红心）',
-      subtitle: '回复 1 颗远征红心（不超过上限 3 颗）。',
-      badge: '回复生机',
-      icon: '❤',
+      troopAmount: 16,
+      goldAmount: 80,
+      title: '王牌军团令（+16 兵 & +80G）',
+      subtitle: '下一幕首战主城开局 +16 兵，并额外获得 +80 金币。',
+      badge: '幕间军备',
+      icon: '🚩',
     });
   }
 
-  const chosenUtilities = shuffle(utilities);
-  for (const util of chosenUtilities) {
-    if (options.length >= 3) break;
-    options.push(util);
-  }
+  // Slot 3: Randomized Mystery Boss Cache (pick 1 of 4 high-variance caches!)
+  const mysteryPool: RewardOption[] = [
+    {
+      id: 'boss_cache_double_relic',
+      kind: 'boss_cache_double_relic',
+      isMysteryCache: true,
+      title: '🎲 双重遗物箱',
+      subtitle: '随机盲开 2 件未拥有的普通/稀有圣物（若已接近全齐则补发等值金币）。',
+      badge: '魔王密藏 · 盲盒',
+      icon: '🎁',
+    },
+    {
+      id: 'boss_cache_resonance',
+      kind: 'boss_cache_resonance',
+      isMysteryCache: true,
+      title: '🎲 秘术共鸣石',
+      subtitle: '当前装备的 2 个法术立刻全部 +1 级（每溢出 1 级折现 +65 金币）。',
+      badge: '魔王密藏 · 升华',
+      icon: '🔮',
+    },
+    {
+      id: 'boss_cache_treasury',
+      kind: 'boss_cache_treasury',
+      isMysteryCache: true,
+      title: '🎲 暴君金库',
+      subtitle: '随机爆出 110 ~ 170 金币，并征召下一幕首战开局 +10 名精锐士兵。',
+      badge: '魔王密藏 · 暴富',
+      icon: '💎',
+    },
+    {
+      id: 'boss_cache_fate',
+      kind: 'boss_cache_fate',
+      isMysteryCache: true,
+      title: '🎲 命运魔骰',
+      subtitle: '立刻随机获得 1 件未拥有的稀有圣物，并额外掷出 1 项随机祝福（最大红心+1 / +80G / 随机法术+1级）。',
+      badge: '魔王密藏 · 命运',
+      icon: '🎲',
+    },
+  ];
+  options.push(pickRandom(mysteryPool));
 
   return options;
 }
@@ -690,18 +1007,43 @@ export function completeBattleVictory(run: RunState, battleStats: BattleStats): 
     node.type === 'elite' ? 'elite' : node.type === 'boss' ? 'boss' : 'battle';
 
   const baseGold = BATTLE_GOLD_REWARDS[nodeType];
-  const speedBonusGold =
-    battleStats.elapsed <= BATTLE_GOLD_REWARDS.speedBonusSeconds
-      ? BATTLE_GOLD_REWARDS.speedBonusGold
-      : 0;
-  const gainedGold = baseGold + speedBonusGold;
+  const isSpeedClear = battleStats.elapsed <= BATTLE_GOLD_REWARDS.speedBonusSeconds;
+  const speedBonusGold = isSpeedClear ? BATTLE_GOLD_REWARDS.speedBonusGold : 0;
 
+  let relicBonusGold = 0;
+  let blitzNote: string | undefined;
+
+  // C10: spoils_pouch (+20G on every victory)
+  if (next.relics.includes('spoils_pouch')) {
+    relicBonusGold += 20;
+  }
+
+  // L4: blitz_standard (90s speed clear -> +40G & heal 1 heart or +10 bonus troops if full)
+  if (next.relics.includes('blitz_standard') && isSpeedClear) {
+    relicBonusGold += 40;
+    if (next.hearts < next.maxHearts) {
+      next.hearts = Math.min(next.maxHearts, next.hearts + 1);
+      blitzNote = '⚡ 闪电战旗触发：90s速胜 +40G & 回复 1 心';
+    } else {
+      next.nextBattleBonusTroops += 10;
+      blitzNote = '⚡ 闪电战旗触发：90s速胜 +40G & 下战 +10 兵';
+    }
+  }
+
+  const gainedGold = baseGold + speedBonusGold + relicBonusGold;
   next.gold += gainedGold;
-  next.nextBattleBonusTroops = 0;
+  // Consume prior pre-battle troops AFTER blitz_standard check? No: prior bonus was already used in THIS battle.
+  // So reset prior bonus before adding any newly earned blitz_standard troops!
+  next.nextBattleBonusTroops =
+    next.relics.includes('blitz_standard') && isSpeedClear && blitzNote?.includes('+10 兵') ? 10 : 0;
 
   next.stats.battlesWon += 1;
   if (nodeType === 'elite') {
     next.stats.elitesWon += 1;
+    next.elitesCleared += 1;
+  } else if (nodeType === 'boss') {
+    next.stats.bossesWon += 1;
+    next.bossesCleared += 1;
   }
   next.stats.totalGoldEarned += gainedGold;
   next.stats.totalRoadKills += battleStats.roadClashKills;
@@ -714,26 +1056,38 @@ export function completeBattleVictory(run: RunState, battleStats: BattleStats): 
 
   next.lastBattleSummary = {
     nodeId: node.id,
+    act: next.act,
     depth: node.depth,
     nodeType,
     baseGold,
     speedBonusGold,
+    relicBonusGold,
+    blitzNote,
     elapsed: battleStats.elapsed,
     roadKills: battleStats.roadClashKills,
     nodesCaptured: battleStats.nodesCaptured,
   };
 
   if (node.depth >= EXPEDITION_MAX_DEPTH || node.type === 'boss') {
-    next.phase = 'summary';
-    next.outcome = 'victory';
-    next.pendingRewards = [];
-    next.pendingShop = null;
-    next.pendingEvent = null;
-    clearActiveRun();
+    if (next.act >= EXPEDITION_MAX_ACTS) {
+      // Cleared Act 3 Boss -> Full 3-Act Victory!
+      next.phase = 'summary';
+      next.outcome = 'victory';
+      next.pendingRewards = [];
+      next.pendingShop = null;
+      next.pendingEvent = null;
+      clearActiveRun();
+      return next;
+    }
+
+    // Cleared Act 1 or Act 2 Boss -> Boss Legendary Relic + Mystery Cache reward!
+    next.pendingRewards = generateBossRewardOptions(next);
+    next.phase = 'boss_reward';
+    saveActiveRun(next);
     return next;
   }
 
-  next.pendingRewards = generateRewardOptions(next, nodeType);
+  next.pendingRewards = generateRewardOptions(next, nodeType === 'elite' ? 'elite' : 'battle');
   next.phase = 'reward';
   saveActiveRun(next);
   return next;
@@ -748,6 +1102,7 @@ export function handleBattleDefeat(run: RunState, battleStats: BattleStats): Run
   next.stats.totalNodesCaptured += battleStats.nodesCaptured;
   next.stats.totalElapsed += battleStats.elapsed;
 
+  // CRITICAL: Do NOT increment elitesCleared/bossesCleared on defeat so retrying never escalates enemy stats!
   if (next.hearts <= 0) {
     next.phase = 'summary';
     next.outcome = 'defeat';
@@ -758,40 +1113,141 @@ export function handleBattleDefeat(run: RunState, battleStats: BattleStats): Run
     return next;
   }
 
-  // Keep phase = 'battle', currentNodeId, and nextBattleBonusTroops intact for retry
   next.phase = 'battle';
   saveActiveRun(next);
   return next;
 }
 
 export function claimReward(run: RunState, rewardId: string): RunState {
-  if (run.phase !== 'reward') return run;
+  if (run.phase !== 'reward' && run.phase !== 'boss_reward') return run;
   const option = run.pendingRewards.find((r) => r.id === rewardId);
   if (!option) return run;
 
+  const isBossReward = run.phase === 'boss_reward';
   const next = cloneRun(run);
+  let rewardNote: string | undefined;
 
-  if (option.spellId) {
-    const currLv = next.spellLevels[option.spellId];
+  if (option.kind === 'relic' && option.relicId) {
+    grantRelicToRun(next, option.relicId);
+    rewardNote = `获得圣物【${getRelicDef(option.relicId).name}】`;
+    if (option.goldAmount && option.goldAmount > 0) {
+      next.gold += option.goldAmount;
+      next.stats.totalGoldEarned += option.goldAmount;
+      rewardNote += ` 与 +${option.goldAmount} 金币`;
+    }
+  } else if (option.kind === 'spell_upgrade' && option.spellId) {
+    const currLv = getSpellLevel(next, option.spellId);
     const desired = option.targetLevel ?? Math.min(3, currLv + 1);
     const clamped = Math.max(currLv, Math.min(3, desired)) as SpellLevel;
     next.spellLevels[option.spellId] = clamped;
-  }
-
-  if (option.goldAmount && option.goldAmount > 0) {
-    next.gold += option.goldAmount;
-    next.stats.totalGoldEarned += option.goldAmount;
-  }
-
-  if (option.healAmount && option.healAmount > 0) {
-    next.hearts = Math.min(next.maxHearts, next.hearts + option.healAmount);
-  }
-
-  if (option.troopAmount && option.troopAmount > 0) {
-    next.nextBattleBonusTroops += option.troopAmount;
+    rewardNote = `【${getSpellDef(option.spellId).name}】升阶至 Lv.${clamped}`;
+  } else if (option.kind === 'boss_cache_double_relic') {
+    const gainedNames: string[] = [];
+    let fallbackGold = 0;
+    for (let i = 0; i < 2; i++) {
+      const picked = pickUnownedRelic(next, ['rare', 'common', 'legendary']);
+      if (picked) {
+        grantRelicToRun(next, picked);
+        gainedNames.push(getRelicDef(picked).name);
+      } else {
+        fallbackGold += 75;
+      }
+    }
+    if (fallbackGold > 0) {
+      next.gold += fallbackGold;
+      next.stats.totalGoldEarned += fallbackGold;
+    }
+    rewardNote =
+      gainedNames.length > 0
+        ? `🎲 双重遗物箱开出：${gainedNames.map((n) => `【${n}】`).join(' + ')}${fallbackGold > 0 ? ` + ${fallbackGold}G` : ''}`
+        : `🎲 双重遗物箱折现 +${fallbackGold} 金币`;
+  } else if (option.kind === 'boss_cache_resonance') {
+    const upgraded: string[] = [];
+    let overflowGold = 0;
+    for (const spId of next.equippedSpells) {
+      const curr = getSpellLevel(next, spId);
+      if (curr < 3) {
+        const nextLv = (curr + 1) as SpellLevel;
+        next.spellLevels[spId] = nextLv;
+        upgraded.push(`${getSpellDef(spId).name}→Lv.${nextLv}`);
+      } else {
+        overflowGold += 65;
+      }
+    }
+    if (overflowGold > 0) {
+      next.gold += overflowGold;
+      next.stats.totalGoldEarned += overflowGold;
+    }
+    rewardNote = `🎲 秘术共鸣：${upgraded.length > 0 ? upgraded.join('、') : '双法术已满级'}${overflowGold > 0 ? `（溢出折现 +${overflowGold}G）` : ''}`;
+  } else if (option.kind === 'boss_cache_treasury') {
+    const g = randInt(110, 170);
+    next.gold += g;
+    next.stats.totalGoldEarned += g;
+    next.nextBattleBonusTroops += 10;
+    rewardNote = `🎲 暴君金库开启：获得 +${g} 金币 & 下战开局 +10 兵！`;
+  } else if (option.kind === 'boss_cache_fate') {
+    const notes: string[] = [];
+    const r = pickUnownedRelic(next, ['rare', 'common', 'legendary']);
+    if (r) {
+      grantRelicToRun(next, r);
+      notes.push(`获得【${getRelicDef(r).name}】`);
+    } else {
+      next.gold += 70;
+      next.stats.totalGoldEarned += 70;
+      notes.push('+70 金币');
+    }
+    const roll = randInt(0, 2);
+    if (roll === 0) {
+      next.maxHearts += 1;
+      next.hearts = Math.min(next.maxHearts, next.hearts + 1);
+      notes.push('命运祝福：最大红心上限 +1！');
+    } else if (roll === 1) {
+      next.gold += 80;
+      next.stats.totalGoldEarned += 80;
+      notes.push('命运祝福：额外 +80 金币！');
+    } else {
+      const unmaxed = getUnmaxedEquippedSpells(next);
+      if (unmaxed.length > 0) {
+        const sp = pickRandom(unmaxed);
+        const nl = (getSpellLevel(next, sp) + 1) as SpellLevel;
+        next.spellLevels[sp] = nl;
+        notes.push(`命运祝福：【${getSpellDef(sp).name}】升至 Lv.${nl}！`);
+      } else {
+        next.gold += 80;
+        next.stats.totalGoldEarned += 80;
+        notes.push('命运祝福：法术全满折现 +80 金币！');
+      }
+    }
+    rewardNote = `🎲 命运魔骰：${notes.join(' · ')}`;
+  } else {
+    if (option.goldAmount && option.goldAmount > 0) {
+      next.gold += option.goldAmount;
+      next.stats.totalGoldEarned += option.goldAmount;
+    }
+    if (option.healAmount && option.healAmount > 0) {
+      next.hearts = Math.min(next.maxHearts, next.hearts + option.healAmount);
+    }
+    if (option.troopAmount && option.troopAmount > 0) {
+      next.nextBattleBonusTroops += option.troopAmount;
+    }
   }
 
   next.pendingRewards = [];
+
+  if (isBossReward && next.act < EXPEDITION_MAX_ACTS) {
+    // Advance to next Act and restore hearts to full!
+    const nextAct = (next.act + 1) as ExpeditionAct;
+    next.act = nextAct;
+    next.depth = 0;
+    next.currentNodeId = null;
+    next.hearts = next.maxHearts;
+    next.nodes = generateExpeditionGraph(next.difficulty, nextAct);
+    next.bossPreview = { ...ACT_META[nextAct].boss };
+    next.lastRewardNote = `${rewardNote ? `${rewardNote} · ` : ''}已进入【${ACT_META[nextAct].name}】，远征之心回满（♥ ${next.hearts}/${next.maxHearts}）！`;
+  } else {
+    next.lastRewardNote = rewardNote;
+  }
+
   next.phase = 'map';
   saveActiveRun(next);
   return next;
@@ -810,12 +1266,14 @@ export function resolveCamp(
   if (action === 'rest') {
     next.hearts = Math.min(next.maxHearts, next.hearts + CAMP_CONFIG.healAmount);
   } else {
-    const unmaxed = getUnmaxedSpells(next.spellLevels);
+    const unmaxed = getUnmaxedEquippedSpells(next);
     if (action === 'refine' && unmaxed.length > 0) {
-      const target = spellId && next.spellLevels[spellId] < 3 ? spellId : unmaxed[0];
-      next.spellLevels[target] = Math.min(3, next.spellLevels[target] + 1) as SpellLevel;
+      const target =
+        spellId && next.equippedSpells.includes(spellId) && getSpellLevel(next, spellId) < 3
+          ? spellId
+          : unmaxed[0];
+      next.spellLevels[target] = Math.min(3, getSpellLevel(next, target) + 1) as SpellLevel;
     } else {
-      // Full-Lv.3 fallback or explicit 'full_prep'
       next.nextBattleBonusTroops += CAMP_CONFIG.fullMaxBonusTroops;
       next.gold += CAMP_CONFIG.fullMaxBonusGold;
       next.stats.totalGoldEarned += CAMP_CONFIG.fullMaxBonusGold;
@@ -855,8 +1313,10 @@ export function buyShopItem(
   const item = next.pendingShop!.items.find((i) => i.id === itemId)!;
 
   next.gold -= item.price;
-  if (item.kind === 'spell_upgrade' && item.spellId) {
-    const currLv = next.spellLevels[item.spellId];
+  if (item.kind === 'relic' && item.relicId) {
+    grantRelicToRun(next, item.relicId);
+  } else if (item.kind === 'spell_upgrade' && item.spellId) {
+    const currLv = getSpellLevel(next, item.spellId);
     const target = item.targetLevel ?? Math.min(3, currLv + 1);
     next.spellLevels[item.spellId] = Math.max(currLv, Math.min(3, target)) as SpellLevel;
   } else if (item.kind === 'heal_heart') {
@@ -867,11 +1327,13 @@ export function buyShopItem(
 
   item.sold = true;
 
-  // Keep heal_heart disabled state in sync if hearts reached max
   for (const sItem of next.pendingShop!.items) {
     if (sItem.kind === 'heal_heart' && !sItem.sold && next.hearts >= next.maxHearts) {
       sItem.disabled = true;
       sItem.disabledReason = '红心已满';
+    }
+    if (sItem.kind === 'relic' && !sItem.sold && sItem.relicId && next.relics.includes(sItem.relicId)) {
+      sItem.sold = true;
     }
   }
 
@@ -889,11 +1351,16 @@ export function rerollShop(run: RunState): { run: RunState; ok: boolean; msg?: s
   }
 
   const next = cloneRun(run);
-  const prevSpellItem = next.pendingShop!.items.find((i) => i.kind === 'spell_upgrade');
+  const excludeIds = new Set<string>();
+  for (const it of next.pendingShop!.items) {
+    if (it.relicId) excludeIds.add(it.relicId);
+    if (it.spellId) excludeIds.add(it.spellId);
+  }
+
   next.gold -= cost;
   next.pendingShop = {
     nodeId: next.pendingShop!.nodeId,
-    items: createShopItems(next, prevSpellItem?.spellId),
+    items: createShopItems(next, excludeIds),
     rerollCount: next.pendingShop!.rerollCount + 1,
     rerollCost: cost + SHOP_PRICES.rerollStep,
   };
@@ -940,24 +1407,22 @@ export function resolveEvent(run: RunState, choiceId: string): RunState {
     case 'blood_pact_altar': {
       if (choiceId === 'pact') {
         next.hearts = Math.max(1, next.hearts - 1);
-        const unmaxed = getUnmaxedSpells(next.spellLevels);
-        if (unmaxed.length > 0) {
-          const picked = pickRandom(unmaxed);
-          const prevLv = next.spellLevels[picked];
-          next.spellLevels[picked] = 3;
-          if (prevLv === 1) {
-            resolvedText = `你献祭了 1 颗红心，【${SPELL_META[picked].name}】直接升华至 Lv.3！`;
-          } else {
-            addEventGold(next, 45);
-            resolvedText = `你献祭了 1 颗红心，【${SPELL_META[picked].name}】升至 Lv.3，多余契约之力化作 +45 金币！`;
-          }
+        const preferLegend = Math.random() < 0.55;
+        const pickedRelic = pickUnownedRelic(
+          next,
+          preferLegend ? ['legendary', 'rare', 'common'] : ['rare', 'legendary', 'common']
+        );
+        if (pickedRelic) {
+          grantRelicToRun(next, pickedRelic);
+          const def = getRelicDef(pickedRelic);
+          resolvedText = `你献祭了 1 颗红心，祭坛赐予你${RELIC_RARITY_META[def.rarity].label}【${def.name}】：${def.desc}`;
         } else {
-          addEventGold(next, 90);
-          resolvedText = '你献祭了 1 颗红心；全法术已达 Lv.3，祭坛赐予 +90 金币作为补偿！';
+          addEventGold(next, 120);
+          resolvedText = '你献祭了 1 颗红心；所有圣物已收集齐全，祭坛化作 +120 金币回应契约！';
         }
       } else {
-        addEventGold(next, 20);
-        resolvedText = '你向石碑致意后离开，在祭坛角落拾得 +20 金币。';
+        addEventGold(next, 25);
+        resolvedText = '你向石碑致意后离开，在祭坛角落拾得 +25 金币。';
       }
       break;
     }
@@ -965,15 +1430,21 @@ export function resolveEvent(run: RunState, choiceId: string): RunState {
     case 'wandering_smith': {
       if (choiceId === 'forge_spell') {
         next.gold -= 45;
-        const unmaxed = getUnmaxedSpells(next.spellLevels);
+        const unmaxed = getUnmaxedEquippedSpells(next);
         if (unmaxed.length > 0) {
           const picked = pickRandom(unmaxed);
-          const nextLv = (next.spellLevels[picked] + 1) as SpellLevel;
+          const nextLv = (getSpellLevel(next, picked) + 1) as SpellLevel;
           next.spellLevels[picked] = nextLv;
-          resolvedText = `花费 45 金币，工匠为【${SPELL_META[picked].name}】刻下新符文，升至 Lv.${nextLv}！`;
+          resolvedText = `花费 45 金币，工匠为【${getSpellDef(picked).name}】刻下新符文，升至 Lv.${nextLv}！`;
         } else {
-          next.nextBattleBonusTroops += 14;
-          resolvedText = '花费 45 金币；全法术已满级，工匠改为精铸军备：下场开局 +14 兵！';
+          const r = pickUnownedRelic(next, ['common', 'rare']);
+          if (r) {
+            grantRelicToRun(next, r);
+            resolvedText = `双法术已满级！工匠改赠你一件精工圣物【${getRelicDef(r).name}】！`;
+          } else {
+            next.nextBattleBonusTroops += 14;
+            resolvedText = '双法术已满级，工匠改为精铸军备：下场开局 +14 兵！';
+          }
         }
       } else {
         next.nextBattleBonusTroops += 8;
@@ -984,19 +1455,26 @@ export function resolveEvent(run: RunState, choiceId: string): RunState {
 
     case 'abandoned_wagon': {
       if (choiceId === 'safe') {
-        addEventGold(next, 35);
-        resolvedText = '你快速取走外层军饷钱袋并撤离，稳稳获得 +35 金币。';
+        addEventGold(next, 40);
+        resolvedText = '你快速取走外层军饷钱袋并撤离，稳稳获得 +40 金币。';
       } else {
-        if (Math.random() < 0.5) {
-          addEventGold(next, 75);
-          resolvedText = '运气极佳！你撬开内层铁箱且未惊动敌人，获得 +75 金币！';
+        if (Math.random() < 0.55) {
+          addEventGold(next, 35);
+          const r = pickUnownedRelic(next, ['common', 'rare']);
+          if (r) {
+            grantRelicToRun(next, r);
+            resolvedText = `运气极佳！你撬开内层遗物箱且未惊动敌人，获得圣物【${getRelicDef(r).name}】与 +35 金币！`;
+          } else {
+            addEventGold(next, 55);
+            resolvedText = '运气极佳！你撬开内层铁箱，额外收获 +90 金币！';
+          }
         } else if (next.hearts > 1) {
           next.hearts -= 1;
-          addEventGold(next, 30);
-          resolvedText = '潜伏的游骑兵突然杀出！你负伤扣除 1 颗红心，但仍抢回 +30 金币。';
+          addEventGold(next, 35);
+          resolvedText = '潜伏的游骑兵突然杀出！你负伤扣除 1 颗红心，但仍抢回 +35 金币。';
         } else {
-          addEventGold(next, 30);
-          resolvedText = '遭遇游骑兵伏击！你在最后关头绝境脱身（未损失最后红心），仍带走 +30 金币。';
+          addEventGold(next, 35);
+          resolvedText = '遭遇游骑兵伏击！你在最后关头绝境脱身（未损失最后红心），仍带走 +35 金币。';
         }
       }
       break;
@@ -1013,15 +1491,16 @@ export function resolveEvent(run: RunState, choiceId: string): RunState {
         }
       } else {
         next.gold -= 35;
-        const unmaxed = getUnmaxedSpells(next.spellLevels);
+        const unmaxed = getUnmaxedEquippedSpells(next);
         if (unmaxed.length > 0) {
           const picked = pickRandom(unmaxed);
-          const nextLv = (next.spellLevels[picked] + 1) as SpellLevel;
+          const nextLv = (getSpellLevel(next, picked) + 1) as SpellLevel;
           next.spellLevels[picked] = nextLv;
-          resolvedText = `花费 35 金币引动灵泉魔力，【${SPELL_META[picked].name}】提升至 Lv.${nextLv}！`;
+          resolvedText = `花费 35 金币引动灵泉魔力，【${getSpellDef(picked).name}】提升至 Lv.${nextLv}！`;
         } else {
           next.nextBattleBonusTroops += 12;
-          resolvedText = '花费 35 金币；全法术已满级，圣泉转为祝福军阵：下场开局 +12 兵！';
+          addEventGold(next, 15);
+          resolvedText = '双法术已满级，圣泉转为祝福军阵：下场开局 +12 兵并返还 +15 金币！';
         }
       }
       break;
@@ -1029,13 +1508,20 @@ export function resolveEvent(run: RunState, choiceId: string): RunState {
 
     case 'goblin_gamble': {
       if (choiceId === 'bet') {
-        next.gold -= 30;
+        next.gold -= 35;
         if (Math.random() < 0.5) {
-          addEventGold(next, 70);
-          resolvedText = '骰盅揭开——双六大胜！你净赚波澜，赢得 +70 金币！';
+          addEventGold(next, 50);
+          const r = pickUnownedRelic(next, ['common', 'rare']);
+          if (r) {
+            grantRelicToRun(next, r);
+            resolvedText = `双六大胜！赢得圣物【${getRelicDef(r).name}】与 +50 金币！`;
+          } else {
+            addEventGold(next, 45);
+            resolvedText = '双六大胜！净赚 +95 金币！';
+          }
         } else {
-          next.nextBattleBonusTroops += 6;
-          resolvedText = '骰运略差，失利 30 金币。哥布林按规矩拨给你一队雇佣兵：下场开局 +6 兵。';
+          next.nextBattleBonusTroops += 8;
+          resolvedText = '骰运略差，失利 35 金币。哥布林按规矩拨给你一队雇佣兵：下场开局 +8 兵。';
         }
       } else {
         resolvedText = '你摇了摇头婉拒赌局，保存实力继续行军。';
@@ -1048,8 +1534,8 @@ export function resolveEvent(run: RunState, choiceId: string): RunState {
         next.nextBattleBonusTroops += 10;
         resolvedText = '依据斥候提供的路线，你收拢了一支散落游骑兵：下场战斗开局 +10 兵！';
       } else {
-        addEventGold(next, 30);
-        resolvedText = '你将冗余辎重转交沿途商队折现，获得 +30 金币。';
+        addEventGold(next, 35);
+        resolvedText = '你将冗余辎重转交沿途商队折现，获得 +35 金币。';
       }
       break;
     }
@@ -1095,7 +1581,7 @@ export function saveActiveRun(run: RunState): void {
   try {
     storage.setItem(ACTIVE_RUN_STORAGE_KEY, JSON.stringify(run));
   } catch {
-    // Ignore quota or storage restriction errors safely
+    // Ignore quota/storage errors safely
   }
 }
 
@@ -1123,6 +1609,7 @@ function isValidNode(n: unknown): n is ExpeditionNode {
   return (
     typeof obj.id === 'string' &&
     obj.id.length > 0 &&
+    (obj.act === 1 || obj.act === 2 || obj.act === 3) &&
     typeof obj.depth === 'number' &&
     Number.isInteger(obj.depth) &&
     obj.depth >= 1 &&
@@ -1163,7 +1650,17 @@ export function loadActiveRun(): RunState | null {
 
     const obj = parsed as Record<string, unknown>;
 
-    if (obj.version !== 1 || typeof obj.runId !== 'string' || obj.runId.length === 0) {
+    // Strictly require version 2 (cleanly discards legacy Phase 2A v1 saves)
+    if (obj.version !== 2 || typeof obj.runId !== 'string' || obj.runId.length === 0) {
+      clearActiveRun();
+      return null;
+    }
+
+    if (obj.act !== 1 && obj.act !== 2 && obj.act !== 3) {
+      clearActiveRun();
+      return null;
+    }
+    if (obj.maxActs !== EXPEDITION_MAX_ACTS) {
       clearActiveRun();
       return null;
     }
@@ -1186,7 +1683,7 @@ export function loadActiveRun(): RunState | null {
       return null;
     }
 
-    if (!isNonNegFinite(obj.gold)) {
+    if (!isNonNegFinite(obj.gold) || !isNonNegFinite(obj.elitesCleared) || !isNonNegFinite(obj.bossesCleared)) {
       clearActiveRun();
       return null;
     }
@@ -1211,11 +1708,24 @@ export function loadActiveRun(): RunState | null {
       return null;
     }
 
-    // Discard legacy 9-layer saves cleanly so players always get a valid 12-layer expedition graph
     const hasTopBoss = (obj.nodes as ExpeditionNode[]).some(
       (n) => n.depth === EXPEDITION_MAX_DEPTH && n.type === 'boss'
     );
     if (!hasTopBoss) {
+      clearActiveRun();
+      return null;
+    }
+
+    if (!Array.isArray(obj.equippedSpells) || obj.equippedSpells.length < 1 || obj.equippedSpells.length > 2) {
+      clearActiveRun();
+      return null;
+    }
+    if (!obj.equippedSpells.every(isValidSpellId)) {
+      clearActiveRun();
+      return null;
+    }
+
+    if (!Array.isArray(obj.starterSpellChoices) || !obj.starterSpellChoices.every(isValidSpellId)) {
       clearActiveRun();
       return null;
     }
@@ -1225,7 +1735,18 @@ export function loadActiveRun(): RunState | null {
       return null;
     }
     const sl = obj.spellLevels as Record<string, unknown>;
-    if (!isSpellLevel(sl.holy_shield) || !isSpellLevel(sl.meteor) || !isSpellLevel(sl.frost_nova)) {
+    for (const spId of obj.equippedSpells as SpellId[]) {
+      if (!isSpellLevel(sl[spId])) {
+        clearActiveRun();
+        return null;
+      }
+    }
+
+    if (!Array.isArray(obj.relics) || !obj.relics.every(isValidRelicId)) {
+      clearActiveRun();
+      return null;
+    }
+    if (!Array.isArray(obj.usedEventIds)) {
       clearActiveRun();
       return null;
     }
@@ -1235,7 +1756,7 @@ export function loadActiveRun(): RunState | null {
       return null;
     }
 
-    if (!Array.isArray(obj.relics) || !Array.isArray(obj.usedEventIds)) {
+    if (obj.phase !== 'starter_spell' && (obj.equippedSpells as SpellId[]).length !== 2) {
       clearActiveRun();
       return null;
     }
@@ -1248,6 +1769,8 @@ export function loadActiveRun(): RunState | null {
     if (
       !isNonNegFinite(st.battlesWon) ||
       !isNonNegFinite(st.elitesWon) ||
+      !isNonNegFinite(st.bossesWon) ||
+      !isNonNegFinite(st.relicsCollected) ||
       !isNonNegFinite(st.retriesUsed) ||
       !isNonNegFinite(st.totalGoldEarned) ||
       !isNonNegFinite(st.totalRoadKills) ||
@@ -1276,7 +1799,7 @@ export function loadActiveRun(): RunState | null {
       }
     }
 
-    if (obj.phase === 'reward') {
+    if (obj.phase === 'reward' || obj.phase === 'boss_reward') {
       if (!Array.isArray(obj.pendingRewards) || obj.pendingRewards.length === 0) {
         clearActiveRun();
         return null;

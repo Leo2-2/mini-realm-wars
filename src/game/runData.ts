@@ -1,91 +1,53 @@
-import { EventChoice, SpellLevel, SpellLevelSpec } from './runTypes';
-import { SpellId } from './types';
+import { BossPreviewInfo, EventChoice, ExpeditionAct } from './runTypes';
+import { EnemyBoostConfig } from './types';
 
+export const EXPEDITION_MAX_ACTS = 3;
 export const EXPEDITION_MAX_DEPTH = 12;
 
-export const SPELL_LEVEL_CONFIG: Record<SpellId, Record<SpellLevel, SpellLevelSpec>> = {
-  holy_shield: {
-    1: {
-      level: 1,
-      baseCooldown: 28,
-      radius: 56,
-      duration: 6.0,
-      recruitCount: 8,
-      shortDesc: '己方据点6秒无敌 + 征召8兵',
-      upgradeDiff: '基础形态：28s 冷却 · 6秒无敌 · +8兵',
-    },
-    2: {
-      level: 2,
-      baseCooldown: 25,
-      radius: 56,
-      duration: 7.0,
-      recruitCount: 11,
-      shortDesc: '己方据点7秒无敌 + 征召11兵',
-      upgradeDiff: '冷却 28s→25s · 无敌 6s→7s · 征召 +8→+11兵',
-    },
-    3: {
-      level: 3,
-      baseCooldown: 22,
-      radius: 56,
-      duration: 8.0,
-      recruitCount: 14,
-      shortDesc: '己方据点8秒无敌 + 征召14兵',
-      upgradeDiff: '冷却 25s→22s · 无敌 7s→8s · 征召 +11→+14兵',
+export const ACT_META: Record<
+  ExpeditionAct,
+  {
+    name: string;
+    subtitle: string;
+    themeLabel: string;
+    boss: BossPreviewInfo;
+    bossMapId: string;
+  }
+> = {
+  1: {
+    name: '第一幕 · 翠林边境',
+    subtitle: '绿野试炼与初期构筑',
+    themeLabel: '翠绿草地',
+    bossMapId: 'twin_bridges',
+    boss: {
+      id: 'frost_vanguard',
+      name: '霜语前哨 · 第一幕守关战',
+      title: '霜语前哨 · 永冬先锋',
+      note: '第一幕幕底 Boss：通关后必出传说圣物三选一并回满远征之心（Phase 2C/3 升级为永冬要塞）',
     },
   },
-  meteor: {
-    1: {
-      level: 1,
-      baseCooldown: 24,
-      radius: 95,
-      soldierDamage: 45,
-      castleDamageHp: 260,
-      shortDesc: '0.6s后轰杀敌兵集群并重创城池',
-      upgradeDiff: '基础形态：24s 冷却 · 半径95 · 45兵伤/260城伤',
-    },
-    2: {
-      level: 2,
-      baseCooldown: 21,
-      radius: 108,
-      soldierDamage: 60,
-      castleDamageHp: 370,
-      shortDesc: '0.6s后大范围轰杀敌兵并重创城池(~12城伤)',
-      upgradeDiff: '冷却 24s→21s · 半径 95→108 · 兵伤 45→60 · 城伤 ~8→~12',
-    },
-    3: {
-      level: 3,
-      baseCooldown: 18,
-      radius: 120,
-      soldierDamage: 80,
-      castleDamageHp: 490,
-      shortDesc: '0.6s后超大范围轰杀敌兵并毁灭城池(~16城伤)',
-      upgradeDiff: '冷却 21s→18s · 半径 108→120 · 兵伤 60→80 · 城伤 ~12→~16',
+  2: {
+    name: '第二幕 · 烽火高地',
+    subtitle: '多线攻坚与三方乱斗',
+    themeLabel: '黄金秋原',
+    bossMapId: 'three_crowns',
+    boss: {
+      id: 'rift_vanguard',
+      name: '裂隙前锋 · 第二幕守关战',
+      title: '裂隙前锋 · 三王逐鹿',
+      note: '第二幕幕底 Boss：三方混战高强守关，通关后再获传说圣物并回满远征之心（Phase 2C/3 升级为裂隙王座）',
     },
   },
-  frost_nova: {
-    1: {
-      level: 1,
-      baseCooldown: 26,
-      radius: 105,
-      duration: 5.5,
-      shortDesc: '冻结敌据点5.5s并减速减攻速',
-      upgradeDiff: '基础形态：26s 冷却 · 半径105 · 冻结 5.5s',
-    },
-    2: {
-      level: 2,
-      baseCooldown: 23,
-      radius: 118,
-      duration: 6.8,
-      shortDesc: '冻结敌据点6.8s并大范围减速减攻速',
-      upgradeDiff: '冷却 26s→23s · 半径 105→118 · 冻结 5.5s→6.8s',
-    },
-    3: {
-      level: 3,
-      baseCooldown: 20,
-      radius: 130,
-      duration: 8.0,
-      shortDesc: '冻结敌据点8.0s并超大范围减速减攻速',
-      upgradeDiff: '冷却 23s→20s · 半径 118→130 · 冻结 6.8s→8.0s',
+  3: {
+    name: '第三幕 · 焦土王座',
+    subtitle: '巅峰冲刺与终局决战',
+    themeLabel: '高地裂谷',
+    bossMapId: 'triad_citadel',
+    boss: {
+      id: 'obsidian_tyrant',
+      name: '黑曜暴君 · 终局守关战',
+      title: '黑曜暴君 · 熔岩魔堡',
+      note: '第三幕终局 Boss：击败即可通关三幕 36 层远征！（Phase 2C 升级为黑曜护盾与陨石机制 Boss）',
     },
   },
 };
@@ -93,7 +55,7 @@ export const SPELL_LEVEL_CONFIG: Record<SpellId, Record<SpellLevel, SpellLevelSp
 export const BATTLE_GOLD_REWARDS = {
   battle: 40,
   elite: 75,
-  boss: 100,
+  boss: 110,
   speedBonusSeconds: 90,
   speedBonusGold: 15,
 } as const;
@@ -105,6 +67,8 @@ export const RUN_DEFAULTS = {
 } as const;
 
 export const SHOP_PRICES = {
+  commonRelic: 65,
+  rareRelic: 110,
   spellUpgrade: 55,
   fullMaxSupplyOrder: 45,
   healHeart: 60,
@@ -116,15 +80,59 @@ export const SHOP_PRICES = {
 export const CAMP_CONFIG = {
   healAmount: 1,
   fullMaxBonusTroops: 12,
-  fullMaxBonusGold: 30,
+  fullMaxBonusGold: 35,
 } as const;
 
-export const BOSS_PREVIEW_INFO = {
-  id: 'obsidian_tyrant',
-  name: '黑曜暴君 · 终局守关战',
-  title: '黑曜暴君 · 熔岩魔堡',
-  note: 'Phase 2A 为终局守关战；Phase 2C 升级为黑曜护盾与陨石机制 Boss',
-} as const;
+/**
+ * Transparent, fair enemy escalation formula for the 3-act 36-layer roguelike climb.
+ * - Strictly independent of the 4 AI difficulty tiers (zero difficulty stat cheating).
+ * - Retrying a failed elite/boss battle NEVER increments elitesCleared/bossesCleared.
+ */
+export function computeEnemyBoost(
+  act: ExpeditionAct,
+  nodeType: 'battle' | 'elite' | 'boss',
+  elitesCleared: number,
+  bossesCleared: number
+): EnemyBoostConfig {
+  const kCleared = elitesCleared + bossesCleared;
+  let hpAtkAdd = 0;
+  let prodAdd = 0;
+  let startBonus = 0;
+  let escalationTier = kCleared;
+
+  if (nodeType === 'battle') {
+    const actBase = act === 1 ? 0 : act === 2 ? 0.1 : 0.2;
+    hpAtkAdd = Math.min(0.35, actBase + bossesCleared * 0.05 + elitesCleared * 0.03);
+    prodAdd = Math.min(0.24, kCleared * 0.02);
+    startBonus = act === 1 ? 0 : act === 2 ? 2 : 4;
+  } else if (nodeType === 'elite') {
+    const k = kCleared + 1;
+    escalationTier = k;
+    hpAtkAdd = Math.min(0.48, 0.08 + k * 0.05);
+    prodAdd = Math.min(0.32, 0.05 + k * 0.03);
+    startBonus = 3 + Math.floor(k / 2);
+  } else {
+    const k = kCleared + 1;
+    escalationTier = k;
+    const actBase = act === 1 ? 0.18 : act === 2 ? 0.28 : 0.4;
+    hpAtkAdd = Math.min(0.65, actBase + k * 0.03);
+    prodAdd = act === 1 ? 0.12 : act === 2 ? 0.22 : 0.32;
+    startBonus = act === 1 ? 5 : act === 2 ? 8 : 12;
+  }
+
+  const parts: string[] = [];
+  if (hpAtkAdd > 0.001) parts.push(`攻血 +${Math.round(hpAtkAdd * 100)}%`);
+  if (prodAdd > 0.001) parts.push(`产兵 +${Math.round(prodAdd * 100)}%`);
+  if (startBonus > 0) parts.push(`初始 +${startBonus}兵`);
+
+  return {
+    hpAttackMult: Number((1 + hpAtkAdd).toFixed(3)),
+    prodMult: Number((1 + prodAdd).toFixed(3)),
+    startTroopBonus: startBonus,
+    label: parts.join(' · '),
+    escalationTier,
+  };
+}
 
 export interface AdventureEventDefinition {
   id: string;
@@ -140,18 +148,18 @@ export const ADVENTURE_EVENTS: readonly AdventureEventDefinition[] = [
     title: '猩红血契祭坛',
     icon: '🩸',
     description:
-      '古战场的石碑渗出暗红微光，铭文低语着等价交换的法则：以一线生机，换取足以撕裂防线的秘术升华。',
+      '古战场的石碑渗出暗红微光，铭文低语着等价交换的法则：以一线生机，换取尘封的稀有或传说遗物。',
     choices: [
       {
         id: 'pact',
         label: '献祭 1 颗红心',
-        desc: '扣除 1 颗红心，随机使 1 个未满级法术连升 2 级（若原为 Lv.2 则升至 Lv.3 并补偿 45 金币；全满级则获 90 金币）。',
+        desc: '扣除 1 颗红心，立刻随机获得 1 件未拥有的高阶圣物（55% 传说 / 45% 稀有；若全拥有则改为 +120 金币）。',
         requiresMinHearts: 2,
       },
       {
         id: 'leave',
         label: '礼敬离开',
-        desc: '不触碰禁忌契约，搜集祭坛旁散落的贡金（+20 金币）。',
+        desc: '不触碰禁忌契约，搜集祭坛旁散落的贡金（+25 金币）。',
       },
     ],
   },
@@ -165,7 +173,7 @@ export const ADVENTURE_EVENTS: readonly AdventureEventDefinition[] = [
       {
         id: 'forge_spell',
         label: '花费 45 金币淬炼法术',
-        desc: '随机将 1 个未满级法术提升 1 级（若全法术已满级，改为下场开局 +14 兵）。',
+        desc: '随机将 1 个已装备且未满级的法术提升 1 级（若双法术已满级，改为随机获赠 1 件普通圣物或 +14 开局兵）。',
         requiresMinGold: 45,
       },
       {
@@ -180,17 +188,17 @@ export const ADVENTURE_EVENTS: readonly AdventureEventDefinition[] = [
     title: '废弃军需马车',
     icon: '🛒',
     description:
-      '翻倒在泥泞中的补给车仍留着封印箱，但周围灌木丛里隐约传来游骑兵踩断枯枝的声响。',
+      '翻倒在泥泞中的补给车仍留着封印遗物箱，但周围灌木丛里隐约传来游骑兵踩断枯枝的声响。',
     choices: [
       {
         id: 'safe',
         label: '稳妥搜刮',
-        desc: '只拿走外层可见的军饷钱袋后迅速撤离（稳定获得 +35 金币）。',
+        desc: '只拿走外层可见的军饷钱袋后迅速撤离（稳定获得 +40 金币）。',
       },
       {
         id: 'risky',
-        label: '冒险深入搬运',
-        desc: '50% 概率满载而归（+75 金币）；50% 概率遭遇伏击（红心 > 1 时扣 1 心并抢回 +30 金币，仅剩 1 心时险象环生逃脱并带走 +30 金币）。',
+        label: '冒险撬开遗物箱',
+        desc: '55% 概率满载而归（获得 1 件普通圣物 + 35 金币）；45% 概率遭遇伏击（红心 > 1 时扣 1 心并抢回 +35 金币，仅剩 1 心时险象环生逃脱并带走 +35 金币）。',
       },
     ],
   },
@@ -209,7 +217,7 @@ export const ADVENTURE_EVENTS: readonly AdventureEventDefinition[] = [
       {
         id: 'arcane_infuse',
         label: '花费 35 金币魔力灌注',
-        desc: '以金币引动泉眼符文：随机将 1 个未满级法术提升 1 级（全满级则改为下场开局 +12 兵）。',
+        desc: '以金币引动泉眼符文：随机将 1 个未满级法术提升 1 级（若双法术已满级，改为 +12 开局兵并返还 15 金币）。',
         requiresMinGold: 35,
       },
     ],
@@ -219,13 +227,13 @@ export const ADVENTURE_EVENTS: readonly AdventureEventDefinition[] = [
     title: '哥布林黑市赌局',
     icon: '🎲',
     description:
-      '几只戴着铜丝眼镜的哥布林在篝火旁敲着骰盅，朝你的钱袋挤眉弄眼：“赢了翻倍拿走，输了也有老兵替你垫背！”',
+      '几只戴着铜丝眼镜的哥布林在篝火旁敲着骰盅，朝你的钱袋挤眉弄眼：“赢了拿走珍稀圣物和翻倍金币，输了也有老兵替你垫背！”',
     choices: [
       {
         id: 'bet',
-        label: '押注 30 金币',
-        desc: '投入 30 金币：50% 概率赢得 +70 金币；50% 概率失利，哥布林塞给你一批雇佣兵作安慰（下场开局 +6 兵）。',
-        requiresMinGold: 30,
+        label: '押注 35 金币',
+        desc: '投入 35 金币：50% 概率赢得 1 件随机普通圣物 + 50 金币；50% 概率失利，获赠雇佣兵（下场开局 +8 兵）。',
+        requiresMinGold: 35,
       },
       {
         id: 'walk_away',
@@ -249,7 +257,7 @@ export const ADVENTURE_EVENTS: readonly AdventureEventDefinition[] = [
       {
         id: 'sell_supplies',
         label: '变卖冗余补给',
-        desc: '轻装急行军并将多余辎重折现（+30 金币）。',
+        desc: '轻装急行军并将多余辎重折现（+35 金币）。',
       },
     ],
   },

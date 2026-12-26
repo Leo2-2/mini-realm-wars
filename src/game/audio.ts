@@ -1,3 +1,5 @@
+import { SpellId } from './types';
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   public muted = false;
@@ -5,7 +7,9 @@ class SoundEngine {
   private ensureCtx(): AudioContext | null {
     if (this.muted) return null;
     if (!this.ctx && typeof window !== 'undefined') {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
       }
@@ -92,16 +96,44 @@ class SoundEngine {
     }
   }
 
-  public playSpell(kind: 'holy_shield' | 'meteor' | 'frost_nova'): void {
-    if (kind === 'holy_shield') {
-      this.playTone(523, 784, 0.22, 'sine', 0.14, 0);
-      this.playTone(659, 1046, 0.28, 'triangle', 0.12, 0.06);
-    } else if (kind === 'meteor') {
-      this.playTone(220, 62, 0.35, 'sawtooth', 0.18, 0);
-      this.playTone(130, 48, 0.32, 'triangle', 0.16, 0.05);
-    } else {
-      this.playTone(1200, 620, 0.25, 'sine', 0.12, 0);
-      this.playTone(900, 420, 0.28, 'triangle', 0.1, 0.05);
+  public playSpell(kind: SpellId): void {
+    switch (kind) {
+      case 'holy_shield':
+        this.playTone(523, 784, 0.22, 'sine', 0.14, 0);
+        this.playTone(659, 1046, 0.28, 'triangle', 0.12, 0.06);
+        break;
+      case 'meteor':
+        this.playTone(220, 62, 0.35, 'sawtooth', 0.18, 0);
+        this.playTone(130, 48, 0.32, 'triangle', 0.16, 0.05);
+        break;
+      case 'frost_nova':
+        this.playTone(1200, 620, 0.25, 'sine', 0.12, 0);
+        this.playTone(900, 420, 0.28, 'triangle', 0.1, 0.05);
+        break;
+      case 'tailwind':
+        this.playTone(460, 980, 0.24, 'sine', 0.12, 0);
+        this.playTone(660, 1320, 0.22, 'triangle', 0.09, 0.05);
+        break;
+      case 'thorns':
+        this.playTone(260, 150, 0.2, 'sawtooth', 0.11, 0);
+        this.playTone(390, 210, 0.18, 'triangle', 0.1, 0.05);
+        break;
+      case 'void_teleport':
+        this.playTone(310, 880, 0.2, 'sine', 0.13, 0);
+        this.playTone(880, 420, 0.22, 'triangle', 0.12, 0.08);
+        break;
+      case 'harvest_horn':
+        this.playTone(330, 440, 0.16, 'triangle', 0.14, 0);
+        this.playTone(440, 659, 0.26, 'triangle', 0.15, 0.1);
+        break;
+      case 'chain_lightning':
+        this.playTone(1450, 420, 0.14, 'sawtooth', 0.12, 0);
+        this.playTone(1180, 320, 0.16, 'square', 0.08, 0.06);
+        break;
+      case 'holy_heal':
+        this.playTone(587, 880, 0.2, 'sine', 0.13, 0);
+        this.playTone(784, 1175, 0.25, 'sine', 0.11, 0.07);
+        break;
     }
   }
 

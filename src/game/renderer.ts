@@ -158,9 +158,10 @@ export class GameRenderer {
       ctx.drawImage(this.terrainCache, 0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     }
 
-    // 2. Ground overlays (flowers, tower ranges, supply lines, pending spell rings, drag preview)
+    // 2. Ground overlays (flowers, tower ranges, road buffs/hazards, supply lines, pending spell rings, drag preview)
     this.drawGroundFlowers(engine.scenery, engine.map.theme);
     this.drawTowerRanges(engine, input);
+    this.drawRoadEffects(engine);
     this.drawSupplyLines(engine);
     this.drawDragPreview(engine, input);
     this.drawPendingSpells(engine);
@@ -200,9 +201,10 @@ export class GameRenderer {
   }
 
   private ensureTerrainBaked(engine: GameEngine, pal: ThemePalette): void {
+    const cacheKey = engine.mapCacheKey || engine.map.id;
     if (
       this.terrainCache &&
-      this.cachedMapId === engine.map.id &&
+      this.cachedMapId === cacheKey &&
       this.cachedSpriteVersion === sprites.version
     ) {
       return;
@@ -253,7 +255,7 @@ export class GameRenderer {
 
     bctx.restore();
 
-    this.cachedMapId = engine.map.id;
+    this.cachedMapId = cacheKey;
     this.cachedSpriteVersion = sprites.version;
   }
 
@@ -1006,7 +1008,7 @@ export class GameRenderer {
 
       // High-contrast troop count pill badge ONLY (no castle HP bar on canvas per user preference)
       const displayCount = engine.getNodeDisplayTroops(n);
-      const cap = cfg.caps[n.level - 1];
+      const cap = engine.getNodeCap(n);
       const fillRatio = Math.min(1, n.troops / Math.max(1, cap));
 
       ctx.fillStyle = n.team === 'neutral' ? '#f5efe1' : tc.dark;
@@ -1116,6 +1118,90 @@ export class GameRenderer {
     }
   }
 
+  private drawRoadEffects(engine: GameEngine): void {
+    const ctx = this.ctx;
+
+    // 1. Tailwind glowing cyan wind streams along buffed road edges
+    for (const rb of engine.roadBuffs) {
+      const edge = engine.edgeMap.get(rb.edgeId);
+      if (!edge) continue;
+      const a = engine.nodeMap.get(edge.from);
+      const b = engine.nodeMap.get(edge.to);
+      if (!a || !b) continue;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo(edge.cx, edge.cy, b.x, b.y);
+      ctx.strokeStyle = 'rgba(77, 227, 193, 0.35)';
+      ctx.lineWidth = 22;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      ctx.strokeStyle = '#9efce6';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([14, 14]);
+      ctx.lineDashOffset = -this.animTime * 95;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 2. Thorns briar barricades at road midpoints
+    for (const rh of engine.roadHazards) {
+      const edge = engine.edgeMap.get(rh.edgeId);
+      if (!edge) continue;
+      const a = engine.nodeMap.get(edge.from);
+      const b = engine.nodeMap.get(edge.to);
+      if (!a || !b) continue;
+
+      const p = sampleQuadCurve(a, { x: edge.cx, y: edge.cy }, b, rh.t);
+      const p2 = sampleQuadCurve(a, { x: edge.cx, y: edge.cy }, b, Math.min(1, rh.t + 0.03));
+      const ang = Math.atan2(p2.y - p.y, p2.x - p.x);
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(ang + Math.PI / 2);
+
+      // Shadow
+      ctx.fillStyle = 'rgba(26, 46, 16, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(0, 5, 22, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Briar bush clusters
+      for (const ox of [-14, -5, 5, 14]) {
+        ctx.fillStyle = ox % 2 === 0 ? '#3f9938' : '#58bd4a';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(ox, 0, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Sharp spikes
+      ctx.fillStyle = '#d4f584';
+      for (const ox of [-12, 0, 12]) {
+        ctx.beginPath();
+        ctx.moveTo(ox - 3, -4);
+        ctx.lineTo(ox, -13);
+        ctx.lineTo(ox + 3, -4);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Compact HP bar above barricade
+      const ratio = Math.max(0, Math.min(1, rh.hp / Math.max(1, rh.maxHp)));
+      ctx.save();
+      ctx.fillStyle = 'rgba(24, 16, 12, 0.8)';
+      ctx.fillRect(p.x - 18, p.y - 24, 36, 5);
+      ctx.fillStyle = '#6be65c';
+      ctx.fillRect(p.x - 17, p.y - 23, 34 * ratio, 3);
+      ctx.restore();
+    }
+  }
+
   private drawTowerRanges(engine: GameEngine, input: InputController): void {
     const ctx = this.ctx;
     for (const n of engine.nodes) {
@@ -1124,7 +1210,7 @@ export class GameRenderer {
         input.inspectedNodeId === n.id ||
         input.drag.hoverNodeId === n.id ||
         (n.team === 'player' && input.drag.chainIds.includes(n.id));
-      const range = NODE_CONFIG.tower.towerRange![n.level - 1];
+      const range = engine.getTowerRange(n);
       ctx.save();
       ctx.beginPath();
       ctx.arc(n.x, n.y, range, 0, Math.PI * 2);
@@ -1207,6 +1293,27 @@ export class GameRenderer {
       ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.ellipse(0, 8, 10.5, 4.6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Holy Heal damage-reduction emerald shield ring
+    if (s.damageReductionTimer > 0) {
+      ctx.strokeStyle = '#74f7a6';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 8, 12.2, 5.4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Chain Lightning stun electric crackle
+    if (s.stunTimer > 0) {
+      ctx.strokeStyle = '#fff06b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-6, -24);
+      ctx.lineTo(-1, -28);
+      ctx.lineTo(2, -23);
+      ctx.lineTo(7, -27);
       ctx.stroke();
     }
 
@@ -1341,6 +1448,33 @@ export class GameRenderer {
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
+      } else if (pt.kind === 'lightning_arc' && pt.tx !== undefined && pt.ty !== undefined) {
+        const midX = (pt.x + pt.tx) / 2 + (Math.random() - 0.5) * 18;
+        const midY = (pt.y + pt.ty) / 2 + (Math.random() - 0.5) * 18;
+        ctx.strokeStyle = pt.color;
+        ctx.lineWidth = pt.size + 1.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(pt.x, pt.y);
+        ctx.lineTo(midX, midY);
+        ctx.lineTo(pt.tx, pt.ty);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(1.2, pt.size * 0.5);
+        ctx.stroke();
+      } else if (pt.kind === 'teleport_beam' && pt.tx !== undefined && pt.ty !== undefined) {
+        const cx = (pt.x + pt.tx) / 2;
+        const cy = Math.min(pt.y, pt.ty) - 90;
+        ctx.strokeStyle = pt.color;
+        ctx.lineWidth = pt.size * t + 2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(pt.x, pt.y);
+        ctx.quadraticCurveTo(cx, cy, pt.tx, pt.ty);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(1.5, pt.size * 0.35 * t);
         ctx.stroke();
       } else if (pt.kind === 'float_text' && pt.text) {
         ctx.font = '900 15px system-ui, sans-serif';
@@ -1503,10 +1637,91 @@ export class GameRenderer {
       engine.spells.find((s) => s.id === input.armedSpell) ??
       INITIAL_SPELLS.find((s) => s.id === input.armedSpell);
     if (!tpl) return;
+    const ctx = this.ctx;
+
+    // Mode 1: Road-snapping spells (Tailwind / Thorns)
+    if (tpl.targetMode === 'road_edge') {
+      const snapped = input.hoverEdgeId
+        ? engine.edgeMap.get(input.hoverEdgeId) ?? null
+        : engine.findNearestEdge(input.hoverWorld, 60)?.edge ?? null;
+      if (snapped) {
+        const a = engine.nodeMap.get(snapped.from);
+        const b = engine.nodeMap.get(snapped.to);
+        if (a && b) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.quadraticCurveTo(snapped.cx, snapped.cy, b.x, b.y);
+          ctx.strokeStyle = tpl.color;
+          ctx.globalAlpha = 0.42;
+          ctx.lineWidth = 24;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+          ctx.globalAlpha = 0.95;
+          ctx.lineWidth = 5;
+          ctx.setLineDash([12, 8]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          const mid = sampleQuadCurve(a, { x: snapped.cx, y: snapped.cy }, b, 0.5);
+          ctx.fillStyle = tpl.color;
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(mid.x, mid.y, 13, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+          return;
+        }
+      }
+    }
+
+    // Mode 2: Two-node Void Teleport preview
+    if (tpl.targetMode === 'two_nodes') {
+      const srcNode = input.teleportSourceNodeId
+        ? engine.nodeMap.get(input.teleportSourceNodeId) ?? null
+        : null;
+      if (srcNode) {
+        const end = input.hoverWorld;
+        const cx = (srcNode.x + end.x) / 2;
+        const cy = Math.min(srcNode.y, end.y) - 70;
+        ctx.save();
+        ctx.strokeStyle = '#c485ff';
+        ctx.lineWidth = 5;
+        ctx.setLineDash([10, 7]);
+        ctx.beginPath();
+        ctx.moveTo(srcNode.x, srcNode.y);
+        ctx.quadraticCurveTo(cx, cy, end.x, end.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.strokeStyle = '#e7c4ff';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(srcNode.x, srcNode.y, NODE_CONFIG[srcNode.type].radius + 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
+      // Highlight eligible friendly source nodes before picking source
+      for (const n of engine.nodes) {
+        if (n.team !== 'player') continue;
+        ctx.save();
+        ctx.strokeStyle = '#c485ff';
+        ctx.globalAlpha = 0.65;
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, NODE_CONFIG[n.type].radius + 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     const { x, y } = input.hoverWorld;
     if (x < -100 || y < -100) return;
 
-    const ctx = this.ctx;
     ctx.save();
     ctx.translate(x, y);
     ctx.fillStyle = tpl.color;

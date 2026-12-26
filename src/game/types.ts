@@ -8,7 +8,67 @@ export type DifficultyId = 'casual' | 'standard' | 'hard' | 'master';
 
 export type AiPersonality = 'expander' | 'raider' | 'turtle';
 
-export type SpellId = 'holy_shield' | 'meteor' | 'frost_nova';
+export type SpellId =
+  | 'holy_shield'
+  | 'meteor'
+  | 'frost_nova'
+  | 'tailwind'
+  | 'thorns'
+  | 'void_teleport'
+  | 'harvest_horn'
+  | 'chain_lightning'
+  | 'holy_heal';
+
+export type UniversalSpellId = Exclude<SpellId, 'holy_shield'>;
+
+export type SpellTargetMode =
+  | 'friendly_node'
+  | 'any_point'
+  | 'enemy_or_point'
+  | 'road_edge'
+  | 'two_nodes'
+  | 'instant';
+
+export type RelicRarity = 'common' | 'rare' | 'legendary';
+
+export type RelicArchetype =
+  | 'road_clash'
+  | 'supply_flood'
+  | 'tower_fortress'
+  | 'spell_haste'
+  | 'blitz_plunder'
+  | 'core';
+
+export type RelicId =
+  // Common (12)
+  | 'serrated_shield'
+  | 'whetstone'
+  | 'swift_sandals'
+  | 'vanguard_banner'
+  | 'courier_bell'
+  | 'war_granary'
+  | 'venom_arrows'
+  | 'reinforced_battlements'
+  | 'arcane_hourglass'
+  | 'spoils_pouch'
+  | 'sapper_shovel'
+  | 'march_drum'
+  // Rare (7)
+  | 'charge_horn'
+  | 'golden_postroad'
+  | 'frontline_levy'
+  | 'twin_crossbow'
+  | 'spell_echo'
+  | 'arcane_aftershock'
+  | 'opportunist_plunder'
+  // Legendary (7)
+  | 'battlefield_reaper'
+  | 'thunder_tower_core'
+  | 'chronicle_grimoire'
+  | 'blitz_standard'
+  | 'imperial_crown'
+  | 'twin_sigil'
+  | 'siege_ram';
 
 export type TerrainTheme = 'meadow' | 'autumn' | 'highland';
 
@@ -24,6 +84,27 @@ export interface UnitStatsTemplate {
   attackSpeed: number; // swings per second
   moveSpeed: number; // logical px per second
   meleeRange: number; // logical px
+}
+
+export interface EnemyBoostConfig {
+  /** Multiplier applied to enemy unit maxHp & attack (e.g. 1.18 = +18%) */
+  hpAttackMult: number;
+  /** Multiplier applied to enemy node production rate (e.g. 1.12 = +12%) */
+  prodMult: number;
+  /** Bonus starting troops added to every enemy-owned node */
+  startTroopBonus: number;
+  /** Human-readable transparent HUD label */
+  label: string;
+  /** Escalation count k used to derive this boost */
+  escalationTier: number;
+}
+
+export interface MapVariantConfig {
+  mirrorX: boolean;
+  theme: TerrainTheme;
+  swapSeed: number;
+  neutralScale: number;
+  variantKey: string;
 }
 
 export interface NodeState {
@@ -42,6 +123,7 @@ export interface NodeState {
   shieldTimer: number;
   frozenTimer: number;
   towerCooldown: number;
+  towerShotCount: number;
   siegeRetaliateTimer: number;
   pulseTimer: number;
   hitFlash: number;
@@ -56,6 +138,29 @@ export interface EdgeState {
   cx: number;
   cy: number;
   isShortcut?: boolean;
+}
+
+export interface RoadBuffState {
+  id: number;
+  edgeId: string;
+  team: Exclude<TeamId, 'neutral'>;
+  remaining: number;
+  maxDuration: number;
+  speedBonus: number;
+  immuneTowers: boolean;
+  attackBonus: number;
+}
+
+export interface RoadHazardState {
+  id: number;
+  edgeId: string;
+  team: Exclude<TeamId, 'neutral'>;
+  t: number; // 0..1 along edge
+  hp: number;
+  maxHp: number;
+  remaining: number;
+  maxDuration: number;
+  dps: number;
 }
 
 export type SoldierMode = 'marching' | 'fighting' | 'sieging';
@@ -84,6 +189,11 @@ export interface SoldierState {
   attackCooldown: number;
   moveSpeed: number;
   meleeRange: number;
+  /** Relic & spell combat state */
+  spawnAge: number;
+  chargeUsed: boolean;
+  stunTimer: number;
+  damageReductionTimer: number;
   /** Animation & VFX timers */
   phase: number;
   swingTimer: number;
@@ -123,6 +233,7 @@ export interface ProjectileState {
   targetSoldierId: number;
   speed: number;
   damage: number;
+  isThunder?: boolean;
 }
 
 export interface PendingSpellEffect {
@@ -137,6 +248,7 @@ export interface PendingSpellEffect {
   targetNodeId?: string;
   soldierDamage?: number;
   castleDamage?: number;
+  empowered?: boolean;
 }
 
 export interface SpellSlotState {
@@ -147,7 +259,7 @@ export interface SpellSlotState {
   baseCooldown: number;
   cooldownRemaining: number;
   color: string;
-  targetMode: 'friendly_node' | 'any_point' | 'enemy_or_point';
+  targetMode: SpellTargetMode;
   radius: number;
   level: 1 | 2 | 3;
 }
@@ -155,13 +267,24 @@ export interface SpellSlotState {
 export interface ParticleVfx {
   x: number;
   y: number;
+  tx?: number;
+  ty?: number;
   vx: number;
   vy: number;
   life: number;
   maxLife: number;
   size: number;
   color: string;
-  kind: 'spark' | 'smoke' | 'ring' | 'float_text' | 'sword_clash' | 'meteor_fall' | 'snow';
+  kind:
+    | 'spark'
+    | 'smoke'
+    | 'ring'
+    | 'float_text'
+    | 'sword_clash'
+    | 'meteor_fall'
+    | 'snow'
+    | 'lightning_arc'
+    | 'teleport_beam';
   text?: string;
   rotation?: number;
 }
@@ -212,6 +335,8 @@ export interface MapBlueprint {
   enemies: Array<{ team: 'enemy1' | 'enemy2'; personality: AiPersonality }>;
   nodes: MapNodeBlueprint[];
   edges: MapEdgeBlueprint[];
+  /** Paired neutral node IDs eligible for symmetric variant type rotation */
+  symmetricNeutralPairs?: Array<[string, string]>;
 }
 
 export interface BattleStats {

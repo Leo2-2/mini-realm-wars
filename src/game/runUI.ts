@@ -1,13 +1,20 @@
 import { DIFFICULTIES } from './constants';
-import { getReachableNodeIds } from './expedition';
-import { CAMP_CONFIG, EXPEDITION_MAX_DEPTH, SPELL_LEVEL_CONFIG } from './runData';
+import {
+  getNodeEnemyBoost,
+  getReachableNodeIds,
+  getSpellLevel,
+  getUnmaxedEquippedSpells,
+} from './expedition';
+import { getRelicDef, RELIC_RARITY_META, renderRelicSvg } from './relics';
+import { ACT_META, CAMP_CONFIG, EXPEDITION_MAX_ACTS, EXPEDITION_MAX_DEPTH } from './runData';
 import {
   ExpeditionNode,
   ExpeditionNodeType,
   RunState,
   SpellLevel,
 } from './runTypes';
-import { DifficultyId, SpellId } from './types';
+import { getSpellDef, getSpellSpec, SIGNATURE_SPELL_ID } from './spells';
+import { DifficultyId, RelicId, SpellId, UniversalSpellId } from './types';
 
 export interface RunUICallbacks {
   onSelectDifficulty: (diff: DifficultyId) => void;
@@ -15,6 +22,7 @@ export interface RunUICallbacks {
   onContinueRun: () => void;
   onAbandonRun: () => void;
   onReturnTitle: () => void;
+  onPickStarterSpell: (spellId: UniversalSpellId) => void;
   onEnterNode: (nodeId: string) => void;
   onClaimReward: (rewardId: string) => void;
   onResolveCamp: (action: 'rest' | 'refine' | 'full_prep', spellId?: SpellId) => void;
@@ -27,13 +35,6 @@ export interface RunUICallbacks {
 }
 
 const DIFF_ORDER: readonly DifficultyId[] = ['casual', 'standard', 'hard', 'master'];
-const SPELL_ORDER: readonly SpellId[] = ['holy_shield', 'meteor', 'frost_nova'];
-
-const SPELL_META: Record<SpellId, { name: string; icon: string }> = {
-  holy_shield: { name: '圣光壁垒', icon: '🛡' },
-  meteor: { name: '烈焰陨石', icon: '☄' },
-  frost_nova: { name: '极寒冰封', icon: '❄' },
-};
 
 const NODE_TYPE_META: Record<ExpeditionNodeType, { icon: string; badge: string }> = {
   battle: { icon: '⚔', badge: '遭遇战' },
@@ -41,11 +42,11 @@ const NODE_TYPE_META: Record<ExpeditionNodeType, { icon: string; badge: string }
   event: { icon: '❓', badge: '奇遇' },
   camp: { icon: '🔥', badge: '营地' },
   shop: { icon: '💰', badge: '商队' },
-  boss: { icon: '👑', badge: '终局战' },
+  boss: { icon: '👑', badge: '幕底Boss' },
 };
 
 const LAYER_MILESTONE_LABEL: Record<number, string> = {
-  12: '终局',
+  12: 'Boss',
   11: '整备',
   9: '精英',
   8: '补给',
@@ -71,6 +72,7 @@ export class RunUIController {
   private container: HTMLElement;
   private callbacks: RunUICallbacks;
   private confirmingAbandon = false;
+  private inspectedRelicId: RelicId | null = null;
   private mapObserver: ResizeObserver | null = null;
   private pendingRafId: number | null = null;
 
@@ -101,6 +103,7 @@ export class RunUIController {
 
   public renderTitle(savedRun: RunState | null, selectedDiff: DifficultyId): void {
     this.clearAsyncArtifacts();
+    this.inspectedRelicId = null;
     if (!savedRun) {
       this.confirmingAbandon = false;
     }
@@ -113,19 +116,17 @@ export class RunUIController {
     const card = document.createElement('div');
     card.className = 'run-card title-card';
 
-    // Header & Emblem
     const header = document.createElement('div');
     header.className = 'title-hero';
     header.innerHTML = `
       <div class="title-emblem">♛</div>
       <div class="title-hero-text">
         <h1>微境征途 · 肉鸽远征</h1>
-        <p>${EXPEDITION_MAX_DEPTH}层羊皮纸分叉远征 · 预设道路半路拦截 · 纯 AI 零数值作弊</p>
+        <p>${EXPEDITION_MAX_ACTS}幕 × ${EXPEDITION_MAX_DEPTH}层羊皮纸爬塔 · 26件肉鸽圣物 · 8张精选地图骨架</p>
       </div>
     `;
     card.appendChild(header);
 
-    // Saved Run Banner (if present)
     if (savedRun) {
       const displayDepth = computeDisplayDepth(savedRun);
       const diffName = DIFFICULTIES[savedRun.difficulty].name;
@@ -133,24 +134,29 @@ export class RunUIController {
       const savePanel = document.createElement('div');
       savePanel.className = 'saved-run-panel';
 
+      const spellsHtml = savedRun.equippedSpells
+        .map((spId) => {
+          const def = getSpellDef(spId);
+          return `<span>${def.icon} ${def.name} Lv.${getSpellLevel(savedRun, spId)}</span>`;
+        })
+        .join('');
+
       const info = document.createElement('div');
       info.className = 'saved-run-info';
       info.innerHTML = `
         <div class="saved-run-badge">📜 发现未完成的远征存档</div>
         <div class="saved-run-meta">
-          <span>第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层</span>
+          <span>第 ${savedRun.act}/${EXPEDITION_MAX_ACTS} 幕 · 第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层</span>
           <span>·</span>
           <span>♥ ${savedRun.hearts}/${savedRun.maxHearts}</span>
           <span>·</span>
           <span>💰 ${savedRun.gold}</span>
           <span>·</span>
+          <span>🏺 ${savedRun.relics.length} 圣物</span>
+          <span>·</span>
           <span>${diffName}AI</span>
         </div>
-        <div class="saved-run-spells">
-          <span>🛡 Lv.${savedRun.spellLevels.holy_shield}</span>
-          <span>☄ Lv.${savedRun.spellLevels.meteor}</span>
-          <span>❄ Lv.${savedRun.spellLevels.frost_nova}</span>
-        </div>
+        <div class="saved-run-spells">${spellsHtml}</div>
       `;
       savePanel.appendChild(info);
 
@@ -160,7 +166,7 @@ export class RunUIController {
       const continueBtn = document.createElement('button');
       continueBtn.className = 'primary-btn continue-run-btn';
       continueBtn.id = 'btn-continue-run';
-      continueBtn.textContent = `▶ 继续远征（第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层 · ♥ ${savedRun.hearts}/${savedRun.maxHearts} · 💰 ${savedRun.gold} · ${diffName}）`;
+      continueBtn.textContent = `▶ 继续远征（第 ${savedRun.act}/${EXPEDITION_MAX_ACTS} 幕 · ${displayDepth}F · ♥ ${savedRun.hearts}/${savedRun.maxHearts} · 🏺 ${savedRun.relics.length}）`;
       continueBtn.addEventListener('click', () => {
         this.confirmingAbandon = false;
         this.callbacks.onContinueRun();
@@ -213,7 +219,6 @@ export class RunUIController {
       card.appendChild(savePanel);
     }
 
-    // Difficulty Selection
     const diffSection = document.createElement('div');
     diffSection.className = 'modal-section';
 
@@ -221,7 +226,7 @@ export class RunUIController {
     label.className = 'section-label';
     label.innerHTML = `
       <span>选择 AI 操作难度</span>
-      <span class="fair-tag">零数值作弊 · 仅改 AI 操作与意识</span>
+      <span class="fair-tag">四档难度间零数值差 · 仅改 AI 操作与意识</span>
     `;
     diffSection.appendChild(label);
 
@@ -253,18 +258,16 @@ export class RunUIController {
     diffSection.appendChild(diffDesc);
     card.appendChild(diffSection);
 
-    // Faction Passive Summary
     const factionBar = document.createElement('div');
     factionBar.className = 'faction-bar';
     factionBar.innerHTML = `
-      <div class="faction-badge">🛡 人类圣殿（首发远征派系）</div>
+      <div class="faction-badge">🛡 人类圣殿（2 槽位构筑远征）</div>
       <div class="faction-passive">
-        据点升级消耗 <strong>-20%</strong> · 己方防御 <strong>+15%</strong> · 开局解锁 <strong>圣光 / 陨石 / 冰封</strong>
+        升级消耗 <strong>-20%</strong> · 己方防御 <strong>+15%</strong> · 槽位 1 固定 <strong>🛡 圣光壁垒</strong>，槽位 2 启程 <strong>8 选 3 抽 1</strong> 定型
       </div>
     `;
     card.appendChild(factionBar);
 
-    // Start CTA
     const footer = document.createElement('div');
     footer.className = 'title-cta-row';
 
@@ -292,14 +295,21 @@ export class RunUIController {
       return;
     }
 
-    // Persistent Expedition Topbar for map / reward / camp / shop / event
     this.container.appendChild(this.buildRunTopbar(run));
 
+    if (run.relics.length > 0) {
+      this.container.appendChild(this.buildRunRelicsStrip(run));
+    }
+
     switch (run.phase) {
+      case 'starter_spell':
+        this.renderStarterSpellView(run);
+        break;
       case 'map':
         this.renderMapView(run);
         break;
       case 'reward':
+      case 'boss_reward':
         this.renderRewardView(run);
         break;
       case 'camp':
@@ -320,6 +330,7 @@ export class RunUIController {
   private buildRunTopbar(run: RunState): HTMLElement {
     const displayDepth = computeDisplayDepth(run);
     const diffName = DIFFICULTIES[run.difficulty].name;
+    const actInfo = ACT_META[run.act];
 
     const topbar = document.createElement('header');
     topbar.className = 'run-topbar';
@@ -329,7 +340,7 @@ export class RunUIController {
 
     const heartsPill = document.createElement('div');
     heartsPill.className = 'run-pill hearts-pill';
-    heartsPill.title = '远征之心：战败或投降扣 1 心，归零则结束远征';
+    heartsPill.title = '远征之心：战败或投降扣 1 心，归零则结束远征；击败第 1/2 幕 Boss 自动回满';
     heartsPill.textContent = `♥ ${run.hearts}/${run.maxHearts}`;
     left.appendChild(heartsPill);
 
@@ -341,7 +352,7 @@ export class RunUIController {
 
     const depthPill = document.createElement('div');
     depthPill.className = 'run-pill depth-pill';
-    depthPill.textContent = `第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层`;
+    depthPill.textContent = `第 ${run.act}/${EXPEDITION_MAX_ACTS} 幕 · ${displayDepth}/${EXPEDITION_MAX_DEPTH}F`;
     left.appendChild(depthPill);
 
     const diffBadge = document.createElement('div');
@@ -359,14 +370,14 @@ export class RunUIController {
 
     const center = document.createElement('div');
     center.className = 'run-topbar-spells';
-    for (const spId of SPELL_ORDER) {
-      const lv = run.spellLevels[spId];
-      const meta = SPELL_META[spId];
-      const spec = SPELL_LEVEL_CONFIG[spId][lv];
+    for (const spId of run.equippedSpells) {
+      const lv = getSpellLevel(run, spId);
+      const def = getSpellDef(spId);
+      const spec = getSpellSpec(spId, lv);
       const spBadge = document.createElement('span');
       spBadge.className = `run-spell-chip lv-${lv}`;
-      spBadge.title = `${meta.name} Lv.${lv}：${spec.shortDesc}`;
-      spBadge.textContent = `${meta.icon} Lv.${lv}`;
+      spBadge.title = `${def.name} Lv.${lv}：${spec.shortDesc}`;
+      spBadge.textContent = `${def.icon} ${def.name} Lv.${lv}`;
       center.appendChild(spBadge);
     }
 
@@ -375,8 +386,8 @@ export class RunUIController {
 
     const bossBadge = document.createElement('div');
     bossBadge.className = 'run-pill boss-preview-pill';
-    bossBadge.title = run.bossPreview.note;
-    bossBadge.textContent = '👑 黑曜暴君 · 2C预览';
+    bossBadge.title = actInfo.boss.note;
+    bossBadge.textContent = `👑 ${actInfo.boss.title}`;
     right.appendChild(bossBadge);
 
     const titleBtn = document.createElement('button');
@@ -394,22 +405,153 @@ export class RunUIController {
     return topbar;
   }
 
+  private buildRunRelicsStrip(run: RunState): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'run-relics-strip';
+
+    const label = document.createElement('span');
+    label.className = 'run-relics-label';
+    label.textContent = `🏺 圣物 (${run.relics.length})`;
+    wrap.appendChild(label);
+
+    const list = document.createElement('div');
+    list.className = 'run-relics-list';
+
+    const detail = document.createElement('div');
+    detail.className = 'relic-detail-pop hidden';
+
+    const syncRelicDetail = () => {
+      const chips = list.querySelectorAll<HTMLButtonElement>('.relic-chip');
+      chips.forEach((c) => {
+        c.classList.toggle('active', c.dataset.relicId === this.inspectedRelicId);
+      });
+
+      if (this.inspectedRelicId && run.relics.includes(this.inspectedRelicId)) {
+        const def = getRelicDef(this.inspectedRelicId);
+        const rMeta = RELIC_RARITY_META[def.rarity];
+        detail.className = `relic-detail-pop rarity-${def.rarity}`;
+        detail.innerHTML = `
+          <strong>${def.name}</strong>
+          <span class="relic-rarity-pill rarity-${def.rarity}">${rMeta.label} · ${def.archetypeLabel}</span>
+          <span>${def.desc}</span>
+          <button type="button" class="relic-detail-close" aria-label="关闭圣物详情">✕</button>
+        `;
+        detail.querySelector('.relic-detail-close')?.addEventListener('click', () => {
+          this.inspectedRelicId = null;
+          syncRelicDetail();
+        });
+      } else {
+        detail.className = 'relic-detail-pop hidden';
+        detail.innerHTML = '';
+      }
+    };
+
+    for (const rId of run.relics) {
+      const def = getRelicDef(rId);
+      const rMeta = RELIC_RARITY_META[def.rarity];
+      const chip = document.createElement('button');
+      chip.className = `relic-chip rarity-${def.rarity}${this.inspectedRelicId === rId ? ' active' : ''}`;
+      chip.dataset.relicId = rId;
+      chip.title = `[${rMeta.label}] ${def.name}：${def.desc}`;
+      chip.innerHTML = `${renderRelicSvg(rId, 24)}<span>${def.name}</span>`;
+      chip.addEventListener('click', () => {
+        this.inspectedRelicId = this.inspectedRelicId === rId ? null : rId;
+        syncRelicDetail();
+      });
+      list.appendChild(chip);
+    }
+
+    wrap.appendChild(list);
+    wrap.appendChild(detail);
+    syncRelicDetail();
+
+    return wrap;
+  }
+
+  private renderStarterSpellView(run: RunState): void {
+    const scroll = document.createElement('div');
+    scroll.className = 'run-center-scroll';
+
+    const panel = document.createElement('div');
+    panel.className = 'run-card phase-panel starter-panel';
+
+    const sigDef = getSpellDef(SIGNATURE_SPELL_ID);
+    const sigSpec = getSpellSpec(SIGNATURE_SPELL_ID, 1);
+
+    panel.innerHTML = `
+      <div class="phase-header">
+        <div class="phase-icon">✨</div>
+        <div>
+          <h2>启程法术三选一 · 定型本局双技组合</h2>
+          <p>全局共 2 个主动法术槽位：槽位 1 固定为派系招牌技，请从以下 3 个随机通用法术中挑选 1 个装入槽位 2（本局定型不可更换，可升至 Lv.3）。</p>
+        </div>
+      </div>
+      <div class="starter-signature-banner">
+        <span class="sig-slot-tag">槽位 1（固定招牌技）</span>
+        <strong>${sigDef.icon} ${sigDef.name} Lv.1</strong>
+        <span>· ${sigSpec.shortDesc}（CD ${sigSpec.baseCooldown}s）</span>
+      </div>
+    `;
+
+    const grid = document.createElement('div');
+    grid.className = 'reward-grid starter-spell-grid';
+
+    for (const spId of run.starterSpellChoices) {
+      const def = getSpellDef(spId);
+      const lv1 = getSpellSpec(spId, 1);
+      const lv3 = getSpellSpec(spId, 3);
+
+      const card = document.createElement('button');
+      card.className = 'reward-card starter-spell-card';
+      card.dataset.starterSpellId = spId;
+      card.innerHTML = `
+        <div class="reward-top">
+          <span class="reward-icon">${def.icon}</span>
+          <span class="reward-badge">${def.roleTag}</span>
+        </div>
+        <div class="reward-title">${def.name} <small>CD ${lv1.baseCooldown}s</small></div>
+        <div class="reward-sub">
+          <div><strong>Lv.1：</strong>${lv1.shortDesc}</div>
+          <div class="starter-lv3-preview"><strong>满级 Lv.3：</strong>${lv3.shortDesc}（CD ${lv3.baseCooldown}s）</div>
+          <div class="starter-hint">操作：${def.usageHint}</div>
+        </div>
+        <div class="reward-cta">装入槽位 2 并启程 →</div>
+      `;
+      card.addEventListener('click', () => {
+        this.callbacks.onPickStarterSpell(spId);
+      });
+      grid.appendChild(card);
+    }
+
+    panel.appendChild(grid);
+    scroll.appendChild(panel);
+    this.container.appendChild(scroll);
+  }
+
   private renderMapView(run: RunState): void {
     const reachableIds = new Set(getReachableNodeIds(run));
+    const actInfo = ACT_META[run.act];
 
     const scroll = document.createElement('div');
     scroll.className = 'expedition-scroll';
 
+    if (run.lastRewardNote) {
+      const note = document.createElement('div');
+      note.className = 'reward-note-banner';
+      note.textContent = `✦ ${run.lastRewardNote}`;
+      scroll.appendChild(note);
+    }
+
     const intro = document.createElement('div');
     intro.className = 'expedition-banner';
     intro.innerHTML = `
-      <span class="banner-main">🗺 远征路线图 · 自下而上进军（Depth 1 → Depth ${EXPEDITION_MAX_DEPTH}）</span>
-      <span class="banner-sub">点击脉冲高亮节点出发 · 节点进度自动存档</span>
+      <span class="banner-main">🗺 ${actInfo.name}（第 ${run.act}/${EXPEDITION_MAX_ACTS} 幕 · ${actInfo.themeLabel}）</span>
+      <span class="banner-sub">已破精英 ${run.elitesCleared} · 已破 Boss ${run.bossesCleared} · 点击脉冲高亮节点出发</span>
     `;
     scroll.appendChild(intro);
 
     const board = document.createElement('div');
-    board.className = 'expedition-board';
+    board.className = `expedition-board act-board-${run.act}`;
 
     const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
@@ -423,7 +565,6 @@ export class RunUIController {
     const btnById = new Map<string, HTMLButtonElement>();
     let scrollTargetEl: HTMLElement | null = null;
 
-    // Depth 12 (Boss) at top down to Depth 1 at bottom
     for (let depth = EXPEDITION_MAX_DEPTH; depth >= 1; depth--) {
       const layerNodes = run.nodes
         .filter((n) => n.depth === depth)
@@ -462,6 +603,9 @@ export class RunUIController {
               ? 'cleared'
               : 'locked';
 
+        const isCombat = node.type === 'battle' || node.type === 'elite' || node.type === 'boss';
+        const boost = isCombat ? getNodeEnemyBoost(run, node) : null;
+
         btn.className = `map-node-btn type-${node.type} ${stateClass}`;
         btn.disabled = !isReachable;
         btn.dataset.nodeId = node.id;
@@ -470,7 +614,7 @@ export class RunUIController {
         btn.dataset.reachable = isReachable ? 'true' : 'false';
         btn.dataset.cleared = isCleared ? 'true' : 'false';
         btn.dataset.current = isCurrent ? 'true' : 'false';
-        btn.title = `${node.title} — ${node.subtitle}`;
+        btn.title = `${node.title} — ${node.subtitle}${boost?.label ? ` | 敌军强化：${boost.label}` : ''}`;
 
         const meta = NODE_TYPE_META[node.type];
         btn.innerHTML = `
@@ -489,11 +633,17 @@ export class RunUIController {
           scrollTargetEl = nodeWrap;
         }
 
+        const boostLine =
+          boost && boost.label && (node.type === 'elite' || node.type === 'boss' || isReachable)
+            ? `<div class="node-boost-tag">☠ ${boost.label}</div>`
+            : '';
+
         const label = document.createElement('div');
         label.className = 'map-node-label';
         label.innerHTML = `
           <div class="map-node-title">${node.title}</div>
-          <div class="map-node-sub">${meta.badge}${node.type === 'elite' ? ' · 75G' : node.type === 'battle' ? ' · 40G' : ''}</div>
+          <div class="map-node-sub">${meta.badge}${node.type === 'elite' ? ' · 75G' : node.type === 'battle' ? ' · 40G' : node.type === 'boss' ? ' · 110G' : ''}</div>
+          ${boostLine}
         `;
 
         nodeWrap.appendChild(btn);
@@ -587,11 +737,12 @@ export class RunUIController {
   }
 
   private renderRewardView(run: RunState): void {
+    const isBoss = run.phase === 'boss_reward';
     const scroll = document.createElement('div');
     scroll.className = 'run-center-scroll';
 
     const panel = document.createElement('div');
-    panel.className = 'run-card phase-panel';
+    panel.className = `run-card phase-panel${isBoss ? ' boss-reward-panel' : ''}`;
 
     const summary = run.lastBattleSummary;
     const spoilsHtml = summary
@@ -599,6 +750,8 @@ export class RunUIController {
         <div class="spoils-banner">
           <span>⚔ 战利品结算：基础 <strong>+${summary.baseGold}G</strong></span>
           ${summary.speedBonusGold > 0 ? `<span class="speed-bonus">⚡ 90s速通 +${summary.speedBonusGold}G</span>` : ''}
+          ${summary.relicBonusGold > 0 ? `<span class="relic-bonus-tag">🏺 圣物加成 +${summary.relicBonusGold}G</span>` : ''}
+          ${summary.blitzNote ? `<span class="speed-bonus">${summary.blitzNote}</span>` : ''}
           <span>· 用时 ${formatDuration(summary.elapsed)}</span>
           <span>· 击杀 ${summary.roadKills}</span>
           <span>· 占领 ${summary.nodesCaptured} 据点</span>
@@ -606,12 +759,18 @@ export class RunUIController {
       `
       : '';
 
+    const nextActName = run.act < EXPEDITION_MAX_ACTS ? ACT_META[(run.act + 1) as 2 | 3].name : '';
+
     panel.innerHTML = `
       <div class="phase-header">
-        <div class="phase-icon">🏆</div>
+        <div class="phase-icon">${isBoss ? '👑' : '🏆'}</div>
         <div>
-          <h2>战斗胜利 · 战后三选一</h2>
-          <p>选择 1 项战利品强化你的远征构筑（领取后自动保存进度）</p>
+          <h2>${isBoss ? `第 ${run.act} 幕 Boss 凯旋 · 传说圣物与魔王密藏` : '战斗胜利 · 战后三选一'}</h2>
+          <p>${
+            isBoss
+              ? `挑选 1 项 Boss 战利品后将自动回满全部远征之心（♥ ${run.maxHearts}/${run.maxHearts}），开启【${nextActName}】！`
+              : '选择 1 项战利品强化你的远征构筑（领取后自动保存进度）'
+          }</p>
         </div>
       </div>
       ${spoilsHtml}
@@ -622,24 +781,31 @@ export class RunUIController {
 
     for (const opt of run.pendingRewards) {
       const btn = document.createElement('button');
-      btn.className = 'reward-card';
+      const rarityClass = opt.relicRarity ? ` rarity-${opt.relicRarity}` : '';
+      const mysteryClass = opt.isMysteryCache ? ' is-mystery-cache' : '';
+      btn.className = `reward-card${rarityClass}${mysteryClass}`;
       btn.dataset.rewardId = opt.id;
       btn.dataset.rewardKind = opt.kind;
 
       let lvDiffBadge = opt.badge;
       if (opt.kind === 'spell_upgrade' && opt.spellId && opt.targetLevel) {
-        const curr = run.spellLevels[opt.spellId];
+        const curr = getSpellLevel(run, opt.spellId);
         lvDiffBadge = `Lv.${curr} → Lv.${opt.targetLevel}`;
       }
 
+      const iconHtml =
+        opt.kind === 'relic' && opt.relicId
+          ? renderRelicSvg(opt.relicId, 38)
+          : `<span class="reward-icon">${opt.icon}</span>`;
+
       btn.innerHTML = `
         <div class="reward-top">
-          <span class="reward-icon">${opt.icon}</span>
-          <span class="reward-badge">${lvDiffBadge}</span>
+          ${iconHtml}
+          <span class="reward-badge${rarityClass}">${lvDiffBadge}</span>
         </div>
         <div class="reward-title">${opt.title}</div>
         <div class="reward-sub">${opt.subtitle}</div>
-        <div class="reward-cta">点击领取 →</div>
+        <div class="reward-cta">${isBoss ? '领取并进入下一幕 →' : '点击领取 →'}</div>
       `;
 
       btn.addEventListener('click', () => {
@@ -673,7 +839,6 @@ export class RunUIController {
     const grid = document.createElement('div');
     grid.className = 'camp-grid';
 
-    // Option 1: Rest
     const heartsFull = run.hearts >= run.maxHearts;
     const restBtn = document.createElement('button');
     restBtn.className = `camp-card${heartsFull ? ' is-disabled' : ''}`;
@@ -694,8 +859,7 @@ export class RunUIController {
     }
     grid.appendChild(restBtn);
 
-    // Option 2: Refine spell OR Full Prep fallback
-    const unmaxed = SPELL_ORDER.filter((id) => run.spellLevels[id] < 3);
+    const unmaxed = getUnmaxedEquippedSpells(run);
     if (unmaxed.length > 0) {
       const refineWrap = document.createElement('div');
       refineWrap.className = 'camp-card camp-refine-card';
@@ -705,17 +869,17 @@ export class RunUIController {
           <span class="camp-tag">免费 +1 级</span>
         </div>
         <div class="camp-title">精炼法术</div>
-        <div class="camp-sub">选择 1 个未满级法术免费升阶</div>
+        <div class="camp-sub">选择 1 个已装备且未满级的法术免费升阶</div>
       `;
 
       const spellChoices = document.createElement('div');
       spellChoices.className = 'camp-spell-list';
 
       for (const spId of unmaxed) {
-        const curr = run.spellLevels[spId];
+        const curr = getSpellLevel(run, spId);
         const nextLv = (curr + 1) as SpellLevel;
-        const meta = SPELL_META[spId];
-        const spec = SPELL_LEVEL_CONFIG[spId][nextLv];
+        const def = getSpellDef(spId);
+        const spec = getSpellSpec(spId, nextLv);
 
         const spBtn = document.createElement('button');
         spBtn.className = 'camp-spell-btn';
@@ -723,7 +887,7 @@ export class RunUIController {
         spBtn.dataset.spellId = spId;
         spBtn.innerHTML = `
           <div class="camp-spell-row">
-            <strong>${meta.icon} ${meta.name}</strong>
+            <strong>${def.icon} ${def.name}</strong>
             <span class="camp-spell-lv">Lv.${curr} → Lv.${nextLv}</span>
           </div>
           <div class="camp-spell-diff">${spec.upgradeDiff}</div>
@@ -743,10 +907,10 @@ export class RunUIController {
       fullBtn.innerHTML = `
         <div class="camp-card-head">
           <span class="camp-icon">🚩</span>
-          <span class="camp-tag">全法术满级兜底</span>
+          <span class="camp-tag">双法术满级兜底</span>
         </div>
         <div class="camp-title">全军整备</div>
-        <div class="camp-sub">全法术已达 Lv.3！改为下场战斗主城开局 +${CAMP_CONFIG.fullMaxBonusTroops} 兵，并额外获得 +${CAMP_CONFIG.fullMaxBonusGold} 金币。</div>
+        <div class="camp-sub">双法术已达 Lv.3！改为下场战斗主城开局 +${CAMP_CONFIG.fullMaxBonusTroops} 兵，并额外获得 +${CAMP_CONFIG.fullMaxBonusGold} 金币。</div>
       `;
       fullBtn.addEventListener('click', () => {
         this.callbacks.onResolveCamp('full_prep');
@@ -775,7 +939,7 @@ export class RunUIController {
           <div class="phase-icon">💰</div>
           <div>
             <h2>哥布林商队</h2>
-            <p>可多次采购货品或刷新货架，完成后点击离店继续进军</p>
+            <p>可采购稀有/普通圣物、升级法术或刷新货架，完成后点击离店继续进军</p>
           </div>
         </div>
         <div class="shop-gold-pill">可用军费：<strong>💰 ${run.gold}</strong></div>
@@ -795,9 +959,10 @@ export class RunUIController {
     for (const item of shop.items) {
       const cannotAfford = !item.disabled && !item.sold && run.gold < item.price;
       const isDisabled = Boolean(item.sold || item.disabled || cannotAfford);
+      const rarityClass = item.relicRarity ? ` rarity-${item.relicRarity}` : '';
 
       const card = document.createElement('button');
-      card.className = `shop-item-card${item.sold ? ' is-sold' : ''}${item.disabled ? ' is-locked' : ''}${cannotAfford ? ' is-unaffordable' : ''}`;
+      card.className = `shop-item-card${rarityClass}${item.sold ? ' is-sold' : ''}${item.disabled ? ' is-locked' : ''}${cannotAfford ? ' is-unaffordable' : ''}`;
       card.disabled = isDisabled;
       card.dataset.shopItemId = item.id;
       card.dataset.shopKind = item.kind;
@@ -806,14 +971,19 @@ export class RunUIController {
       if (item.sold) {
         priceLabel = '已售出';
       } else if (item.disabled) {
-        priceLabel = item.disabledReason ?? '暂未开放';
+        priceLabel = item.disabledReason ?? '不可购买';
       } else if (cannotAfford) {
         priceLabel = `💰 ${item.price}（金币不足）`;
       }
 
+      const iconHtml =
+        item.kind === 'relic' && item.relicId
+          ? renderRelicSvg(item.relicId, 34)
+          : `<span class="shop-item-icon">${item.icon}</span>`;
+
       card.innerHTML = `
         <div class="shop-item-top">
-          <span class="shop-item-icon">${item.icon}</span>
+          ${iconHtml}
           <span class="shop-price-tag">${priceLabel}</span>
         </div>
         <div class="shop-item-title">${item.title}</div>
@@ -938,30 +1108,46 @@ export class RunUIController {
     const panel = document.createElement('div');
     panel.className = `run-card summary-card ${isVictory ? 'is-victory' : 'is-defeat'}`;
 
+    const spellsHtml = run.equippedSpells
+      .map((spId) => {
+        const def = getSpellDef(spId);
+        return `<span>${def.icon} ${def.name} Lv.${getSpellLevel(run, spId)}</span>`;
+      })
+      .join('');
+
+    const relicsHtml =
+      run.relics.length > 0
+        ? `<div class="summary-relics-wall">${run.relics
+            .map((rId) => {
+              const d = getRelicDef(rId);
+              return `<span class="summary-relic-pill rarity-${d.rarity}" title="${d.desc}">${renderRelicSvg(rId, 22)}${d.name}</span>`;
+            })
+            .join('')}</div>`
+        : '<div class="summary-relics-empty">本局尚未收集圣物</div>';
+
     panel.innerHTML = `
       <div class="summary-icon">${isVictory ? '🏆' : '💀'}</div>
-      <h2>${isVictory ? '远征凯旋！' : '远征折戟'}</h2>
+      <h2>${isVictory ? '三幕凯旋 · 征服微境！' : '远征折戟'}</h2>
       <p class="summary-subtitle">
         ${
           isVictory
-            ? `你率领人类圣殿攻克第 ${EXPEDITION_MAX_DEPTH} 层【${run.bossPreview.name}】（${diffName}AI）！Phase 2C 将在此解锁黑曜护盾与陨石 Boss 机制。`
-            : `远征之心已耗尽，止步于第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层（${diffName}AI）。整顿军备再次向巅峰进发！`
+            ? `你率领人类圣殿连克 ${EXPEDITION_MAX_ACTS} 幕 ${EXPEDITION_MAX_ACTS * EXPEDITION_MAX_DEPTH} 层，斩落终局【${run.bossPreview.name}】（${diffName}AI）！`
+            : `远征之心已耗尽，止步于第 ${run.act}/${EXPEDITION_MAX_ACTS} 幕 · 第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层（${diffName}AI）。整顿军备再次向巅峰进发！`
         }
       </p>
       <div class="summary-stats-grid">
-        <div class="result-stat-box"><span>通关深度</span><strong>第 ${run.depth}/${EXPEDITION_MAX_DEPTH} 层</strong></div>
-        <div class="result-stat-box"><span>胜场（精英）</span><strong>${run.stats.battlesWon}（${run.stats.elitesWon}）</strong></div>
-        <div class="result-stat-box"><span>累计获取金币</span><strong>💰 ${run.stats.totalGoldEarned}</strong></div>
+        <div class="result-stat-box"><span>远征进度</span><strong>第 ${run.act}/${EXPEDITION_MAX_ACTS} 幕 · ${run.depth}/${EXPEDITION_MAX_DEPTH}F</strong></div>
+        <div class="result-stat-box"><span>胜场（精英 / Boss）</span><strong>${run.stats.battlesWon}（${run.stats.elitesWon} / ${run.stats.bossesWon}）</strong></div>
+        <div class="result-stat-box"><span>圣物收集 / 金币</span><strong>🏺 ${run.relics.length} / 💰 ${run.stats.totalGoldEarned}</strong></div>
         <div class="result-stat-box"><span>战败重打次数</span><strong>${run.stats.retriesUsed} 次</strong></div>
         <div class="result-stat-box"><span>⚔ 半路拦截击杀</span><strong>${run.stats.totalRoadKills}</strong></div>
         <div class="result-stat-box"><span>⚑ 占领 / 总耗时</span><strong>${run.stats.totalNodesCaptured} / ${formatDuration(run.stats.totalElapsed)}</strong></div>
       </div>
       <div class="summary-spells">
-        <span>最终法术等级：</span>
-        <span>🛡 圣光壁垒 Lv.${run.spellLevels.holy_shield}</span>
-        <span>☄ 烈焰陨石 Lv.${run.spellLevels.meteor}</span>
-        <span>❄ 极寒冰封 Lv.${run.spellLevels.frost_nova}</span>
+        <span>最终双法术：</span>
+        ${spellsHtml}
       </div>
+      ${relicsHtml}
     `;
 
     const actions = document.createElement('div');

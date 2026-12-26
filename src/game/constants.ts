@@ -1,4 +1,5 @@
-import { DifficultyId, NodeType, SpellId, TeamId, UnitStatsTemplate } from './types';
+import { ALL_SPELL_IDS, SPELL_DEFINITIONS } from './spells';
+import { DifficultyId, NodeType, SpellId, SpellTargetMode, TeamId, UnitStatsTemplate } from './types';
 
 export const WORLD_WIDTH = 1280;
 export const WORLD_HEIGHT = 720;
@@ -17,7 +18,7 @@ export const SUPPLY_BATCH_SIZE = 5;
 export const PLAYER_UPGRADE_DISCOUNT = 0.2; // -20% upgrade cost
 export const PLAYER_DEFENSE_BONUS = 0.15; // +15% node defense
 
-/** Per-faction individual soldier attributes (Option B: 3 distinct faction identities!) */
+/** Per-faction individual soldier attributes */
 export const UNIT_STATS_BY_TEAM: Record<TeamId, UnitStatsTemplate> = {
   player: {
     label: '圣殿骑士',
@@ -100,7 +101,7 @@ export const NODE_CONFIG: Record<NodeType, NodeTypeConfig> = {
   },
   spire: {
     label: '魔导尖塔',
-    shortDesc: '占领期间加速己方全部主动魔法冷却（上限压缩至 40% 原 CD）。',
+    shortDesc: '占领期间加速己方全部主动魔法冷却（被动急速上限压缩至 40% 原 CD）。',
     radius: 35,
     prodRates: [0.4, 0.6, 0.8],
     caps: [25, 35, 45],
@@ -242,7 +243,7 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
     badge: '统帅级',
     summary: '极限多线 · 精准控兵 · 声东击西',
     detail:
-      'AI 每 0.45~0.7 秒决策一次（保留 ≥0.25s 拟人反应底线，零数值作弊），全图多线协同、ETA 精算半路拦截、动态重构补给网并懂得佯攻牵制。',
+      'AI 每 0.45~0.7 秒决策一次（保留 ≥0.25s 拟人反应底线，四档难度间零数值差），全图多线协同、ETA 精算半路拦截、动态重构补给网并懂得佯攻牵制。',
     thinkMin: 0.45,
     thinkMax: 0.7,
     maxSyncNodes: 6,
@@ -263,39 +264,21 @@ export interface SpellTemplate {
   shortDesc: string;
   baseCooldown: number;
   color: string;
-  targetMode: 'friendly_node' | 'any_point' | 'enemy_or_point';
+  targetMode: SpellTargetMode;
   radius: number;
 }
 
-export const INITIAL_SPELLS: SpellTemplate[] = [
-  {
-    id: 'holy_shield',
-    name: '圣光壁垒',
-    icon: '🛡',
-    shortDesc: '己方据点6秒无敌 + 征召8兵',
-    baseCooldown: 28,
-    color: '#ffd24d',
-    targetMode: 'friendly_node',
-    radius: 56,
-  },
-  {
-    id: 'meteor',
-    name: '烈焰陨石',
-    icon: '☄',
-    shortDesc: '0.6s后轰杀敌兵集群并重创城池',
-    baseCooldown: 24,
-    color: '#ff6933',
-    targetMode: 'any_point',
-    radius: 95,
-  },
-  {
-    id: 'frost_nova',
-    name: '极寒冰封',
-    icon: '❄',
-    shortDesc: '冻结敌据点5.5s并减速减攻速',
-    baseCooldown: 26,
-    color: '#63d5ff',
-    targetMode: 'enemy_or_point',
-    radius: 105,
-  },
-];
+export const INITIAL_SPELLS: SpellTemplate[] = ALL_SPELL_IDS.map((id) => {
+  const def = SPELL_DEFINITIONS[id];
+  const lv1 = def.levels[1];
+  return {
+    id,
+    name: def.name,
+    icon: def.icon,
+    shortDesc: lv1.shortDesc,
+    baseCooldown: lv1.baseCooldown,
+    color: def.color,
+    targetMode: def.targetMode,
+    radius: lv1.radius,
+  };
+});

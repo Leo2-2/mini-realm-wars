@@ -14,6 +14,7 @@ import {
   handleBattleDefeat,
   leaveShop,
   loadActiveRun,
+  pickStarterSpell,
   rerollShop,
   resolveCamp,
   resolveEvent,
@@ -21,12 +22,14 @@ import {
 } from './game/expedition';
 import { InputController } from './game/input';
 import { MAPS } from './game/maps';
+import { getRelicDef, RELIC_RARITY_META, renderRelicSvg } from './game/relics';
 import { GameRenderer } from './game/renderer';
-import { EXPEDITION_MAX_DEPTH } from './game/runData';
+import { EXPEDITION_MAX_ACTS, EXPEDITION_MAX_DEPTH } from './game/runData';
 import { RunState } from './game/runTypes';
 import { RunUIController } from './game/runUI';
+import { getSpellDef } from './game/spells';
 import { sprites } from './game/sprites';
-import { DifficultyId, NodeState } from './game/types';
+import { DifficultyId, NodeState, RelicId } from './game/types';
 
 // DOM refs
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -42,6 +45,9 @@ const statEnemy2El = document.getElementById('stat-enemy2') as HTMLElement;
 const statTimerEl = document.getElementById('stat-timer') as HTMLElement;
 const hastePillEl = document.getElementById('haste-pill') as HTMLElement;
 const statHasteEl = document.getElementById('stat-haste') as HTMLElement;
+const enemyBoostPillEl = document.getElementById('enemy-boost-pill') as HTMLElement;
+const statEnemyBoostEl = document.getElementById('stat-enemy-boost') as HTMLElement;
+const battleRelicsBarEl = document.getElementById('battle-relics-bar') as HTMLElement;
 
 const btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement;
 const btnPause = document.getElementById('btn-pause') as HTMLButtonElement;
@@ -86,7 +92,7 @@ const renderer = new GameRenderer(canvas);
 function showToast(msg: string): void {
   toastEl.textContent = msg;
   toastEl.classList.remove('hidden');
-  toastTimer = 2.4;
+  toastTimer = 2.8;
 }
 
 function formatTime(sec: number): string {
@@ -94,6 +100,27 @@ function formatTime(sec: number): string {
   const mm = String(Math.floor(s / 60)).padStart(2, '0');
   const ss = String(s % 60).padStart(2, '0');
   return `${mm}:${ss}`;
+}
+
+function renderBattleRelicsBar(relicIds: readonly RelicId[]): void {
+  battleRelicsBarEl.innerHTML = '';
+  if (relicIds.length === 0) {
+    battleRelicsBarEl.classList.add('hidden');
+    return;
+  }
+  battleRelicsBarEl.classList.remove('hidden');
+  for (const rId of relicIds) {
+    const def = getRelicDef(rId);
+    const rMeta = RELIC_RARITY_META[def.rarity];
+    const btn = document.createElement('button');
+    btn.className = `battle-relic-badge rarity-${def.rarity}`;
+    btn.title = `[${rMeta.label}] ${def.name}：${def.desc}`;
+    btn.innerHTML = renderRelicSvg(rId, 26);
+    btn.addEventListener('click', () => {
+      showToast(`[${rMeta.label}] ${def.name}：${def.desc}`);
+    });
+    battleRelicsBarEl.appendChild(btn);
+  }
 }
 
 function renderInspector(node: NodeState | null): void {
@@ -104,8 +131,10 @@ function renderInspector(node: NodeState | null): void {
   const cfg = NODE_CONFIG[node.type];
   const tc = TEAM_COLORS[node.team];
   const u = UNIT_STATS_BY_TEAM[node.team];
-  const prod = cfg.prodRates[node.level - 1];
-  const cap = cfg.caps[node.level - 1];
+  const actualHp = Math.round(engine.getUnitMaxHp(node.team));
+  const actualAtk = Number(engine.getUnitAttack(node.team).toFixed(1));
+  const prod = cfg.prodRates[node.level - 1] * engine.getTeamProdMult(node.team);
+  const cap = engine.getNodeCap(node);
   const def = engine.getNodeDefenseMult(node);
   const upCost = engine.getUpgradeCost(node);
   const buffText =
@@ -125,13 +154,13 @@ function renderInspector(node: NodeState | null): void {
     <div>${cfg.shortDesc}</div>
     <div class="insp-grid">
       <div class="insp-item">驻军：<strong>${engine.getNodeDisplayTroops(node)} / ${cap}</strong></div>
-      <div class="insp-item">产兵：<strong>${prod > 0 ? `${prod.toFixed(1)}/秒` : '不产兵'}</strong></div>
+      <div class="insp-item">产兵：<strong>${cfg.prodRates[node.level - 1] > 0 ? `${prod.toFixed(1)}/秒` : '不产兵'}</strong></div>
       <div class="insp-item">防御倍率：<strong>${def.toFixed(2)}x</strong></div>
       <div class="insp-item">升级消耗：<strong>${upCost > 0 ? `${upCost} 兵` : '已满级'}</strong></div>
     </div>
-    <div class="insp-note">⚔ 兵种【${u.label}】：血量 ${u.maxHp} · 攻击 ${u.attack} · 攻速 ${u.attackSpeed}/秒</div>
+    <div class="insp-note">⚔ 兵种【${u.label}】：血量 ${actualHp} · 攻击 ${actualAtk} · 攻速 ${u.attackSpeed}/秒</div>
     ${buffText ? `<div class="insp-note">✦ 祭坛光环：<strong>${buffText}</strong></div>` : ''}
-    ${node.type === 'spire' ? `<div class="insp-note">✦ 冷却急速：<strong>+${Math.round(cfg.spireHaste![node.level - 1] * 100)}%</strong></div>` : ''}
+    ${node.type === 'spire' ? `<div class="insp-note">✦ 冷却急速：<strong>+${Math.round(cfg.spireHaste![node.level - 1] * (node.team === 'player' ? engine.relics.spireHasteMult : 1) * 100)}%</strong></div>` : ''}
   `;
   nodeInspector.classList.remove('hidden');
 }
@@ -142,46 +171,59 @@ const input = new InputController(canvas, engine, {
   onSpellArmChange: () => syncSpellsDock(),
 });
 
+function triggerSpellButton(idx: number): void {
+  const sp = engine.spells[idx];
+  if (!sp || activeView !== 'battle') return;
+  sound.unlock();
+  if (engine.paused) {
+    showToast('暂停状态下禁止施法');
+    return;
+  }
+  if (sp.cooldownRemaining > 0.05) {
+    showToast(`${sp.name} 冷却中（剩余 ${Math.ceil(sp.cooldownRemaining)} 秒）`);
+    return;
+  }
+  if (sp.targetMode === 'instant') {
+    const res = engine.castSpell(sp.id, { x: 640, y: 360 });
+    if (res.ok) {
+      input.setArmedSpell(null);
+      syncSpellsDock();
+    } else if (res.msg) {
+      showToast(res.msg);
+    }
+    return;
+  }
+  if (input.armedSpell === sp.id) {
+    input.setArmedSpell(null);
+  } else {
+    input.setArmedSpell(sp.id);
+    const def = getSpellDef(sp.id);
+    showToast(`已选中【${sp.name} Lv.${sp.level}】：${def.usageHint}`);
+  }
+}
+
 function syncSpellsDock(): void {
   spellsDock.innerHTML = '';
+  const empoweredReady = engine.isNextSpellEmpowered();
+
   engine.spells.forEach((sp, idx) => {
     const btn = document.createElement('button');
     const onCd = sp.cooldownRemaining > 0.05;
     const isSel = input.armedSpell === sp.id;
-    btn.className = `spell-btn${onCd ? ' on-cd' : ''}${isSel ? ' selected' : ''}`;
+    btn.className = `spell-btn${onCd ? ' on-cd' : ''}${isSel ? ' selected' : ''}${empoweredReady && !onCd ? ' empowered-ready' : ''}`;
+    btn.dataset.spellId = sp.id;
     const cdRatio = onCd ? Math.min(1, sp.cooldownRemaining / sp.baseCooldown) : 0;
 
     btn.innerHTML = `
       <div class="spell-icon" style="background:${sp.color}33">${sp.icon}</div>
       <div class="spell-meta">
-        <div class="spell-name">${sp.name} <span class="spell-lv-badge">Lv.${sp.level}</span> <span class="spell-key">${idx + 1}</span></div>
+        <div class="spell-name">${sp.name} <span class="spell-lv-badge">Lv.${sp.level}</span>${empoweredReady && !onCd ? '<span class="spell-emp-tag">✦强化</span>' : ''} <span class="spell-key">${idx + 1}</span></div>
         <div class="spell-sub">${sp.shortDesc}</div>
       </div>
       ${onCd ? `<div class="spell-cd-mask" style="transform:scaleY(${cdRatio})"></div><div class="spell-cd-text">${Math.ceil(sp.cooldownRemaining)}s</div>` : ''}
     `;
 
-    btn.addEventListener('click', () => {
-      sound.unlock();
-      if (activeView !== 'battle') return;
-      if (engine.paused) {
-        showToast('暂停状态下禁止施法');
-        return;
-      }
-      if (sp.cooldownRemaining > 0.05) {
-        showToast(`${sp.name} 冷却中（剩余 ${Math.ceil(sp.cooldownRemaining)} 秒）`);
-        return;
-      }
-      if (input.armedSpell === sp.id) {
-        input.setArmedSpell(null);
-      } else {
-        input.setArmedSpell(sp.id);
-        showToast(
-          sp.targetMode === 'friendly_node'
-            ? `已选中【${sp.name} Lv.${sp.level}】：点击任意己方据点释放`
-            : `已选中【${sp.name} Lv.${sp.level}】：点击战场目标区域释放`
-        );
-      }
-    });
+    btn.addEventListener('click', () => triggerSpellButton(idx));
     spellsDock.appendChild(btn);
   });
 }
@@ -202,7 +244,7 @@ function syncRunHudPill(run: RunState): void {
     ? run.nodes.find((n) => n.id === run.currentNodeId) ?? null
     : null;
   const displayDepth = currentNode?.depth ?? Math.min(EXPEDITION_MAX_DEPTH, run.depth + 1);
-  hudDepthEl.textContent = `第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层`;
+  hudDepthEl.textContent = `第 ${run.act}/${EXPEDITION_MAX_ACTS} 幕 · ${displayDepth}/${EXPEDITION_MAX_DEPTH}F`;
   hudHeartsEl.textContent = `♥ ${run.hearts}/${run.maxHearts}`;
   hudGoldEl.textContent = `💰 ${run.gold}`;
 }
@@ -212,6 +254,7 @@ function showTitleView(): void {
   engine.paused = true;
   battlePauseModal.classList.add('hidden');
   resultModal.classList.add('hidden');
+  battleRelicsBarEl.classList.add('hidden');
   activeRun = loadActiveRun();
   runUI.renderTitle(activeRun, selectedDifficulty);
   runUI.show();
@@ -226,6 +269,7 @@ function showRunView(feedbackMsg?: string): void {
   engine.paused = true;
   battlePauseModal.classList.add('hidden');
   resultModal.classList.add('hidden');
+  battleRelicsBarEl.classList.add('hidden');
   runUI.renderRunPhase(activeRun, feedbackMsg);
   runUI.show();
 }
@@ -251,7 +295,7 @@ function startBattleForCurrentNode(): void {
   input.inspectedNodeId = null;
   renderInspector(null);
 
-  aiCommanders = bp.enemies.map(
+  aiCommanders = engine.map.enemies.map(
     (e, idx) =>
       new AiCommander(
         e.team,
@@ -269,13 +313,31 @@ function startBattleForCurrentNode(): void {
 
   const diffName = DIFFICULTIES[activeRun.difficulty].name;
   syncRunHudPill(activeRun);
-  mapLabelEl.textContent = `第 ${node.depth}/${EXPEDITION_MAX_DEPTH} 层 · ${node.title} · ${diffName}AI`;
-  statEnemy2Wrap.classList.toggle('hidden', bp.enemies.length < 2);
+  mapLabelEl.textContent = `第 ${activeRun.act}/${EXPEDITION_MAX_ACTS} 幕 ${node.depth}F · ${node.title} · ${diffName}AI`;
+  statEnemy2Wrap.classList.toggle('hidden', engine.map.enemies.length < 2);
 
+  if (battleCfg.enemyBoost.label) {
+    enemyBoostPillEl.classList.remove('hidden');
+    const eb = battleCfg.enemyBoost;
+    const hpPct = Math.round((eb.hpAttackMult - 1) * 100);
+    const prodPct = Math.round((eb.prodMult - 1) * 100);
+    const compact: string[] = [];
+    if (hpPct > 0) compact.push(`攻血+${hpPct}%`);
+    if (prodPct > 0) compact.push(`产+${prodPct}%`);
+    if (eb.startTroopBonus > 0) compact.push(`+${eb.startTroopBonus}兵`);
+    statEnemyBoostEl.textContent = `敌强 ${compact.join(' ')}`;
+    enemyBoostPillEl.title = `远征精英/Boss 公开数值强化（四档 AI 难度间零数值差）：${eb.label}`;
+  } else {
+    enemyBoostPillEl.classList.add('hidden');
+  }
+
+  renderBattleRelicsBar(battleCfg.relicIds);
   syncPauseUI();
   syncSpeedUI();
   syncSpellsDock();
-  showToast(`第 ${node.depth}/${EXPEDITION_MAX_DEPTH} 层 · ${node.title}（${diffName}AI · 零数值作弊）`);
+  showToast(
+    `第 ${activeRun.act}/${EXPEDITION_MAX_ACTS} 幕 ${node.depth}F · ${node.title}${battleCfg.enemyBoost.label ? `（☠ ${battleCfg.enemyBoost.label}）` : ''}`
+  );
 }
 
 function showDefeatRetryModal(run: RunState): void {
@@ -289,7 +351,7 @@ function showDefeatRetryModal(run: RunState): void {
 
   resultIconEl.textContent = '🛡';
   resultTitleEl.textContent = '防线失守';
-  resultSubtitleEl.textContent = `${res.reason}（第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层 · ${engine.map.name} · 已扣除 1 颗远征之心）`;
+  resultSubtitleEl.textContent = `${res.reason}（第 ${run.act}/${EXPEDITION_MAX_ACTS} 幕 ${displayDepth}F · ${engine.map.name} · 已扣除 1 颗远征之心，重打不增加敌军强化）`;
   resultHeartsBadgeEl.textContent = `剩余远征之心：♥ ${run.hearts}/${run.maxHearts}`;
   resultStatsEl.innerHTML = `
     <div class="result-stat-box"><span>战斗用时</span><strong>${formatTime(res.stats.elapsed)}</strong></div>
@@ -346,6 +408,11 @@ const runUI = new RunUIController(runShell, {
   },
   onReturnTitle: () => {
     showTitleView();
+  },
+  onPickStarterSpell: (spellId) => {
+    if (!activeRun) return;
+    activeRun = pickStarterSpell(activeRun, spellId);
+    showRunView();
   },
   onEnterNode: (nodeId) => {
     if (!activeRun) return;
@@ -410,7 +477,7 @@ btnMenu.addEventListener('click', () => {
       ? activeRun.nodes.find((n) => n.id === activeRun!.currentNodeId) ?? null
       : null;
     const displayDepth = currentNode?.depth ?? Math.min(EXPEDITION_MAX_DEPTH, activeRun.depth + 1);
-    pauseModalMetaEl.textContent = `第 ${displayDepth}/${EXPEDITION_MAX_DEPTH} 层 · ${currentNode?.title ?? engine.map.name} · 剩余 ♥ ${activeRun.hearts}/${activeRun.maxHearts}`;
+    pauseModalMetaEl.textContent = `第 ${activeRun.act}/${EXPEDITION_MAX_ACTS} 幕 ${displayDepth}F · ${currentNode?.title ?? engine.map.name} · 剩余 ♥ ${activeRun.hearts}/${activeRun.maxHearts}`;
   }
   battlePauseModal.classList.remove('hidden');
 });
@@ -493,12 +560,9 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') {
     e.preventDefault();
     togglePause();
-  } else if (e.key === '1' || e.key === '2' || e.key === '3') {
+  } else if (e.key === '1' || e.key === '2') {
     const idx = Number(e.key) - 1;
-    const sp = engine.spells[idx];
-    if (sp && !engine.paused && sp.cooldownRemaining <= 0.05) {
-      input.setArmedSpell(input.armedSpell === sp.id ? null : sp.id);
-    }
+    triggerSpellButton(idx);
   }
 });
 

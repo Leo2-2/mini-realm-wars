@@ -1,17 +1,39 @@
-import { AiPersonality, DifficultyId, SpellId } from './types';
+import {
+  AiPersonality,
+  DifficultyId,
+  EnemyBoostConfig,
+  MapVariantConfig,
+  RelicId,
+  RelicRarity,
+  SpellId,
+  UniversalSpellId,
+} from './types';
 
 export type SpellLevel = 1 | 2 | 3;
 
+export type ExpeditionAct = 1 | 2 | 3;
+
 export type ExpeditionNodeType = 'battle' | 'elite' | 'event' | 'camp' | 'shop' | 'boss';
 
-export type RunPhase = 'map' | 'battle' | 'reward' | 'camp' | 'shop' | 'event' | 'summary';
+export type RunPhase =
+  | 'starter_spell'
+  | 'map'
+  | 'battle'
+  | 'reward'
+  | 'boss_reward'
+  | 'camp'
+  | 'shop'
+  | 'event'
+  | 'summary';
 
 export interface ExpeditionNode {
   id: string;
-  depth: number; // 1..12
-  lane: number;  // 0..2 left-to-right index within depth layer
+  act: ExpeditionAct;
+  depth: number; // 1..12 within current act
+  lane: number; // 0..2 left-to-right index within depth layer
   type: ExpeditionNodeType;
-  mapId: string; // 'emerald_valley' | 'twin_bridges' | 'three_crowns' ('' for non-combat nodes)
+  mapId: string;
+  mapVariant?: MapVariantConfig;
   enemyPersonalities: AiPersonality[];
   title: string;
   subtitle: string;
@@ -20,39 +42,41 @@ export interface ExpeditionNode {
   cleared: boolean;
 }
 
-export interface SpellLevelSpec {
-  level: SpellLevel;
-  baseCooldown: number;
-  radius: number;
-  shortDesc: string;
-  upgradeDiff: string;
-  duration?: number;
-  recruitCount?: number;
-  soldierDamage?: number;
-  castleDamageHp?: number;
-}
-
-export type RewardKind = 'spell_upgrade' | 'gold_cache' | 'heal_heart' | 'bonus_troops';
+export type RewardKind =
+  | 'relic'
+  | 'spell_upgrade'
+  | 'gold_cache'
+  | 'heal_heart'
+  | 'bonus_troops'
+  | 'boss_cache_double_relic'
+  | 'boss_cache_resonance'
+  | 'boss_cache_treasury'
+  | 'boss_cache_fate';
 
 export interface RewardOption {
   id: string;
   kind: RewardKind;
+  relicId?: RelicId;
+  relicRarity?: RelicRarity;
   spellId?: SpellId;
   targetLevel?: SpellLevel;
   goldAmount?: number;
   healAmount?: number;
   troopAmount?: number;
+  isMysteryCache?: boolean;
   title: string;
   subtitle: string;
   badge: string;
   icon: string;
 }
 
-export type ShopItemKind = 'spell_upgrade' | 'heal_heart' | 'bonus_troops' | 'relic_preview';
+export type ShopItemKind = 'relic' | 'spell_upgrade' | 'heal_heart' | 'bonus_troops';
 
 export interface ShopItem {
   id: string;
   kind: ShopItemKind;
+  relicId?: RelicId;
+  relicRarity?: RelicRarity;
   spellId?: SpellId;
   targetLevel?: SpellLevel;
   healAmount?: number;
@@ -69,7 +93,7 @@ export interface ShopItem {
 export interface PendingShopState {
   nodeId: string;
   items: ShopItem[];
-  rerollCost: number;   // starts at 20, +10 per reroll
+  rerollCost: number; // starts at 20, +10 per reroll
   rerollCount: number;
 }
 
@@ -94,22 +118,30 @@ export interface PendingEventState {
 }
 
 export interface BattleConfig {
+  act: ExpeditionAct;
   mapId: string;
+  mapVariant?: MapVariantConfig;
   difficulty: DifficultyId;
   nodeType: 'battle' | 'elite' | 'boss';
   depth: number;
   enemyPersonalities?: AiPersonality[];
-  spellLevels: Record<SpellId, SpellLevel>;
+  equippedSpells: SpellId[];
+  spellLevels: Partial<Record<SpellId, SpellLevel>>;
   /** One-time pre-battle reinforcement added to player's first camp/node */
   bonusStartTroops?: number;
-  /** Phase 2B/2C reserved extension hooks */
-  relicIds?: string[];
+  /** Equipped relic IDs active in this battle */
+  relicIds: RelicId[];
+  /** Transparent enemy escalation boost */
+  enemyBoost: EnemyBoostConfig;
+  /** Phase 2C reserved */
   eliteAffixes?: string[];
 }
 
 export interface RunStats {
   battlesWon: number;
   elitesWon: number;
+  bossesWon: number;
+  relicsCollected: number;
   retriesUsed: number;
   totalGoldEarned: number;
   totalRoadKills: number;
@@ -119,35 +151,52 @@ export interface RunStats {
 
 export interface LastBattleSummary {
   nodeId: string;
+  act: ExpeditionAct;
   depth: number;
   nodeType: 'battle' | 'elite' | 'boss';
   baseGold: number;
   speedBonusGold: number;
+  relicBonusGold: number;
+  blitzNote?: string;
   elapsed: number;
   roadKills: number;
   nodesCaptured: number;
 }
 
+export interface BossPreviewInfo {
+  id: string;
+  name: string;
+  title: string;
+  note: string;
+}
+
 export interface RunState {
-  version: 1;
+  version: 2;
   runId: string;
   difficulty: DifficultyId;
-  hearts: number;               // 0..3
-  maxHearts: number;            // 3
+  act: ExpeditionAct; // 1..3
+  maxActs: 3;
+  hearts: number; // 0..maxHearts
+  maxHearts: number; // starts 3, can grow via Imperial Crown / Fate Die
   gold: number;
-  depth: number;                // highest cleared depth 0..12
+  depth: number; // highest cleared depth in current act (0..12)
   currentNodeId: string | null;
   phase: RunPhase;
   nodes: ExpeditionNode[];
-  spellLevels: Record<SpellId, SpellLevel>;
-  relics: string[];             // Phase 2B reserved
+  equippedSpells: SpellId[]; // [signature] before pick -> [signature, universal] after pick
+  starterSpellChoices: UniversalSpellId[];
+  spellLevels: Partial<Record<SpellId, SpellLevel>>;
+  relics: RelicId[];
+  elitesCleared: number;
+  bossesCleared: number;
   nextBattleBonusTroops: number;
   usedEventIds: string[];
-  bossPreview: { id: string; name: string; title: string; note: string };
+  bossPreview: BossPreviewInfo;
   pendingRewards: RewardOption[];
   pendingShop: PendingShopState | null;
   pendingEvent: PendingEventState | null;
   lastBattleSummary: LastBattleSummary | null;
+  lastRewardNote?: string;
   stats: RunStats;
   outcome?: 'victory' | 'defeat';
 }
