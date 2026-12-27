@@ -463,7 +463,7 @@ export function createRelicRuntime(relicIds: readonly RelicId[] = []): RelicRunt
 }
 
 export function getRelicIconUrl(id: RelicId): string {
-  return `/sprites/relics/${id}.png`;
+  return `sprites/relics/${id}.png`;
 }
 
 export function renderRelicSvg(id: RelicId, size = 32): string {

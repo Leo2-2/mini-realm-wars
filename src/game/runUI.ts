@@ -69,7 +69,7 @@ const NODE_TYPE_META: Record<ExpeditionNodeType, { icon: string; badge: string }
 function renderNodeTypeIconHtml(type: ExpeditionNodeType, size = 36, extraClass = ''): string {
   const meta = NODE_TYPE_META[type];
   const cls = extraClass ? `emblem-sprite-icon node-sprite-icon ${extraClass}` : 'emblem-sprite-icon node-sprite-icon';
-  return `<img class="${cls}" src="/sprites/ui/node_${type}.png" width="${size}" height="${size}" alt="${meta.badge}" draggable="false" />`;
+  return `<img class="${cls}" src="sprites/ui/node_${type}.png" width="${size}" height="${size}" alt="${meta.badge}" draggable="false" />`;
 }
 
 const LAYER_MILESTONE_LABEL: Record<number, string> = {
@@ -82,17 +82,17 @@ const LAYER_MILESTONE_LABEL: Record<number, string> = {
 };
 
 const FACTION_FORTRESS_SPRITE: Record<FactionId, string> = {
-  human: '/sprites/buildings/fortress_player_lv3.png',
-  elf: '/sprites/buildings/fortress_elf_lv3.png',
-  orc: '/sprites/buildings/fortress_orc_lv3.png',
-  undead: '/sprites/buildings/fortress_undead_lv3.png',
+  human: 'sprites/buildings/fortress_player_lv3.png',
+  elf: 'sprites/buildings/fortress_elf_lv3.png',
+  orc: 'sprites/buildings/fortress_orc_lv3.png',
+  undead: 'sprites/buildings/fortress_undead_lv3.png',
 };
 
 const FACTION_UNIT_SPRITE: Record<FactionId, string> = {
-  human: '/sprites/units/human_0.png',
-  elf: '/sprites/units/elf_0.png',
-  orc: '/sprites/units/orc_0.png',
-  undead: '/sprites/units/undead_0.png',
+  human: 'sprites/units/human_0.png',
+  elf: 'sprites/units/elf_0.png',
+  orc: 'sprites/units/orc_0.png',
+  undead: 'sprites/units/undead_0.png',
 };
 
 const DIFF_TIER_TITLE: Record<DifficultyId, string> = {
@@ -249,7 +249,7 @@ export class RunUIController {
     const logoWrap = document.createElement('div');
     logoWrap.className = 'kr-home-logo-wrap';
     logoWrap.innerHTML = `
-      <img class="kr-home-logo-img" src="/sprites/ui/title_logo.png" alt="微境征途" draggable="false" />
+      <img class="kr-home-logo-img" src="sprites/ui/title_logo.png" alt="微境征途" draggable="false" />
     `;
     col.appendChild(logoWrap);
 

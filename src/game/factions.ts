@@ -192,7 +192,7 @@ export function isValidFactionId(v: unknown): v is FactionId {
 }
 
 export function getFactionIconUrl(id: FactionId): string {
-  return `/sprites/factions/${id}.png`;
+  return `sprites/factions/${id}.png`;
 }
 
 export function renderFactionIconHtml(id: FactionId, size = 22, extraClass = ''): string {
@@ -331,7 +331,7 @@ export const CROWN_META: Record<DifficultyId, { icon: string; label: string; col
 };
 
 export function getCrownIconUrl(diff: DifficultyId): string {
-  return `/sprites/ui/crown_${diff}.png`;
+  return `sprites/ui/crown_${diff}.png`;
 }
 
 export function renderCrownIconHtml(diff: DifficultyId, size = 18, extraClass = ''): string {

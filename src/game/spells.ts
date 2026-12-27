@@ -574,7 +574,7 @@ export function isValidSpellId(v: unknown): v is SpellId {
 }
 
 export function getSpellIconUrl(id: SpellId): string {
-  return `/sprites/spells/${id}.png`;
+  return `sprites/spells/${id}.png`;
 }
 
 export function renderSpellIconHtml(id: SpellId, size = 24, extraClass = ''): string {

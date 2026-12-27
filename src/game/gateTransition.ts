@@ -1,7 +1,7 @@
 import { sound } from './audio';
 
-const GATE_LEFT_URL = '/sprites/ui/gate_left.jpg';
-const GATE_RIGHT_URL = '/sprites/ui/gate_right.jpg';
+const GATE_LEFT_URL = 'sprites/ui/gate_left.jpg';
+const GATE_RIGHT_URL = 'sprites/ui/gate_right.jpg';
 
 export class GateTransitionController {
   private root: HTMLDivElement;

@@ -2196,7 +2196,7 @@ export class VfxRenderer {
     if (typeof Image === 'undefined') return;
     for (const key of ALL_VFX_SPRITE_KEYS) {
       const img = new Image();
-      img.src = `/sprites/vfx/${key}.png`;
+      img.src = `sprites/vfx/${key}.png`;
       this.vfxSprites.set(key, img);
     }
   }

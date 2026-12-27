@@ -96,21 +96,21 @@ const FACTION_BLD_KEY: Record<FactionId, string> = {
 };
 
 const FACTION_TERRAIN_BG: Record<FactionId, string> = {
-  human: '/sprites/terrain/grass_meadow.png',
-  elf: '/sprites/terrain/grass_meadow.png',
-  orc: '/sprites/terrain/grass_autumn.png',
-  undead: '/sprites/terrain/grass_highland.png',
+  human: 'sprites/terrain/grass_meadow.png',
+  elf: 'sprites/terrain/grass_meadow.png',
+  orc: 'sprites/terrain/grass_autumn.png',
+  undead: 'sprites/terrain/grass_highland.png',
 };
 
 const SPELL_VFX_ART: Partial<Record<SpellId, string>> = {
-  meteor: '/sprites/vfx/meteor_rock.png',
-  frost_nova: '/sprites/vfx/ice_cluster.png',
-  thorns: '/sprites/vfx/thorns_barricade.png',
-  void_teleport: '/sprites/vfx/rune_void_portal.png',
-  harvest_horn: '/sprites/vfx/harvest_emblem.png',
-  chain_lightning: '/sprites/vfx/thunder_strike.png',
-  holy_heal: '/sprites/vfx/rune_holy_heal.png',
-  raise_dead: '/sprites/vfx/rune_necro_circle.png',
+  meteor: 'sprites/vfx/meteor_rock.png',
+  frost_nova: 'sprites/vfx/ice_cluster.png',
+  thorns: 'sprites/vfx/thorns_barricade.png',
+  void_teleport: 'sprites/vfx/rune_void_portal.png',
+  harvest_horn: 'sprites/vfx/harvest_emblem.png',
+  chain_lightning: 'sprites/vfx/thunder_strike.png',
+  holy_heal: 'sprites/vfx/rune_holy_heal.png',
+  raise_dead: 'sprites/vfx/rune_necro_circle.png',
 };
 
 const SPELL_TARGET_LABEL: Record<string, string> = {
@@ -194,7 +194,7 @@ function buildGallerySpreads(meta: MetaSaveState): RenderedSpread[] {
       chapter: 'units',
       entryKey: f,
       name: def.unitStats.label,
-      imgSrc: `/sprites/units/${def.unitSpriteKey}_1.png`,
+      imgSrc: `sprites/units/${def.unitSpriteKey}_1.png`,
       badge: def.name.slice(0, 2),
       accent: def.visual.primary,
       locked: !unlocked,
@@ -208,53 +208,53 @@ function buildGallerySpreads(meta: MetaSaveState): RenderedSpread[] {
       chapter: 'units',
       entryKey: 'boss_frost',
       name: '永冬冰卫',
-      imgSrc: '/sprites/units/boss_frost_1.png',
+      imgSrc: 'sprites/units/boss_frost_1.png',
       badge: meta.bossesDefeated.includes('frost_queen') ? '✓ 幕1' : '幕1',
       accent: '#38bdf8',
       earned: meta.bossesDefeated.includes('frost_queen'),
       sizeClass: 'lg',
-      terrainBg: '/sprites/terrain/grass_boss_frost.png',
+      terrainBg: 'sprites/terrain/grass_boss_frost.png',
     },
     {
       chapter: 'units',
       entryKey: 'boss_void',
       name: '虚空掠夺者',
-      imgSrc: '/sprites/units/boss_void_1.png',
+      imgSrc: 'sprites/units/boss_void_1.png',
       badge: meta.bossesDefeated.includes('void_lord') ? '✓ 幕2' : '幕2',
       accent: '#a855f7',
       earned: meta.bossesDefeated.includes('void_lord'),
       sizeClass: 'lg',
-      terrainBg: '/sprites/terrain/grass_boss_void.png',
+      terrainBg: 'sprites/terrain/grass_boss_void.png',
     },
     {
       chapter: 'units',
       entryKey: 'boss_obsidian',
       name: '黑曜魔卫',
-      imgSrc: '/sprites/units/boss_obsidian_1.png',
+      imgSrc: 'sprites/units/boss_obsidian_1.png',
       badge: meta.bossesDefeated.includes('obsidian_tyrant') ? '✓ 幕3' : '幕3',
       accent: '#f97316',
       earned: meta.bossesDefeated.includes('obsidian_tyrant'),
       sizeClass: 'lg',
-      terrainBg: '/sprites/terrain/grass_boss_obsidian.png',
+      terrainBg: 'sprites/terrain/grass_boss_obsidian.png',
     },
     {
       chapter: 'units',
       entryKey: 'neutral',
       name: '中立守卫',
-      imgSrc: '/sprites/buildings/fortress_neutral_lv2.png',
+      imgSrc: 'sprites/buildings/fortress_neutral_lv2.png',
       badge: '无主驻防',
       accent: '#8d949e',
       sizeClass: 'lg',
-      terrainBg: '/sprites/terrain/grass_meadow.png',
+      terrainBg: 'sprites/terrain/grass_meadow.png',
     },
   ];
 
   const buildingThumb: Record<NodeType, string> = {
-    camp: '/sprites/buildings/camp_player_lv3.png',
-    tower: '/sprites/buildings/tower_base_lv3.png',
-    fortress: '/sprites/buildings/fortress_player_lv3.png',
-    spire: '/sprites/buildings/spire_base_lv3.png',
-    altar: '/sprites/buildings/altar_attack.png',
+    camp: 'sprites/buildings/camp_player_lv3.png',
+    tower: 'sprites/buildings/tower_base_lv3.png',
+    fortress: 'sprites/buildings/fortress_player_lv3.png',
+    spire: 'sprites/buildings/spire_base_lv3.png',
+    altar: 'sprites/buildings/altar_attack.png',
   };
 
   const buildingTiles: GalleryTileSpec[] = BUILDING_ORDER.map((t) => ({
@@ -265,7 +265,7 @@ function buildGallerySpreads(meta: MetaSaveState): RenderedSpread[] {
     badge: t === 'altar' ? '三系光环' : 'Lv.1~3',
     accent: '#c28024',
     sizeClass: 'md',
-    terrainBg: '/sprites/terrain/grass_meadow.png',
+    terrainBg: 'sprites/terrain/grass_meadow.png',
   }));
 
   const affixTiles: GalleryTileSpec[] = ALL_ELITE_AFFIX_IDS.map((id) => {
@@ -302,7 +302,7 @@ function buildGallerySpreads(meta: MetaSaveState): RenderedSpread[] {
       chapter: 'relics',
       entryKey: r.id,
       name: r.name,
-      imgSrc: `/sprites/relics/${r.id}.png`,
+      imgSrc: `sprites/relics/${r.id}.png`,
       badge: seen ? r.archetypeLabel.slice(0, 2) : '未发现',
       rarityClass: `rarity-${r.rarity}`,
       locked: !seen,
@@ -531,15 +531,15 @@ function renderFactionDetail(meta: MetaSaveState, facId: FactionId, idx: number,
           <img src="${getFactionIconUrl(facId)}" alt="${def.name}" draggable="false" />
         </div>
         <div class="hero-bld-parade">
-          <div class="hero-bld-slot"><img src="/sprites/buildings/camp_${bKey}_lv1.png" alt="Lv1营地" draggable="false" /><span>Lv.1 营地</span></div>
-          <div class="hero-bld-slot"><img src="/sprites/buildings/camp_${bKey}_lv2.png" alt="Lv2营地" draggable="false" /><span>Lv.2 营地</span></div>
-          <div class="hero-bld-slot"><img src="/sprites/buildings/camp_${bKey}_lv3.png" alt="Lv3营地" draggable="false" /><span>Lv.3 营地</span></div>
-          <div class="hero-bld-slot big"><img src="/sprites/buildings/fortress_${bKey}_lv3.png" alt="Lv3要塞" draggable="false" /><span>Lv.3 要塞</span></div>
+          <div class="hero-bld-slot"><img src="sprites/buildings/camp_${bKey}_lv1.png" alt="Lv1营地" draggable="false" /><span>Lv.1 营地</span></div>
+          <div class="hero-bld-slot"><img src="sprites/buildings/camp_${bKey}_lv2.png" alt="Lv2营地" draggable="false" /><span>Lv.2 营地</span></div>
+          <div class="hero-bld-slot"><img src="sprites/buildings/camp_${bKey}_lv3.png" alt="Lv3营地" draggable="false" /><span>Lv.3 营地</span></div>
+          <div class="hero-bld-slot big"><img src="sprites/buildings/fortress_${bKey}_lv3.png" alt="Lv3要塞" draggable="false" /><span>Lv.3 要塞</span></div>
         </div>
         <div class="hero-unit-strip">
-          <img src="/sprites/units/${def.unitSpriteKey}_0.png" alt="" draggable="false" />
-          <img src="/sprites/units/${def.unitSpriteKey}_1.png" alt="" draggable="false" />
-          <img src="/sprites/units/${def.unitSpriteKey}_2.png" alt="" draggable="false" />
+          <img src="sprites/units/${def.unitSpriteKey}_0.png" alt="" draggable="false" />
+          <img src="sprites/units/${def.unitSpriteKey}_1.png" alt="" draggable="false" />
+          <img src="sprites/units/${def.unitSpriteKey}_2.png" alt="" draggable="false" />
           <span>${def.unitStats.label}</span>
         </div>
       </div>
@@ -623,14 +623,14 @@ function renderUnitDetail(meta: MetaSaveState, unitId: UnitCodexId, idx: number,
   const dps = (stats.attack * stats.attackSpeed).toFixed(1);
 
   const terrainMap: Record<UnitCodexId, string> = {
-    human: '/sprites/terrain/grass_meadow.png',
-    elf: '/sprites/terrain/grass_meadow.png',
-    orc: '/sprites/terrain/grass_autumn.png',
-    undead: '/sprites/terrain/grass_highland.png',
-    boss_frost: '/sprites/terrain/grass_boss_frost.png',
-    boss_void: '/sprites/terrain/grass_boss_void.png',
-    boss_obsidian: '/sprites/terrain/grass_boss_obsidian.png',
-    neutral: '/sprites/terrain/grass_meadow.png',
+    human: 'sprites/terrain/grass_meadow.png',
+    elf: 'sprites/terrain/grass_meadow.png',
+    orc: 'sprites/terrain/grass_autumn.png',
+    undead: 'sprites/terrain/grass_highland.png',
+    boss_frost: 'sprites/terrain/grass_boss_frost.png',
+    boss_void: 'sprites/terrain/grass_boss_void.png',
+    boss_obsidian: 'sprites/terrain/grass_boss_obsidian.png',
+    neutral: 'sprites/terrain/grass_meadow.png',
   };
   const accentMap: Record<UnitCodexId, string> = {
     human: '#2d7ef7',
@@ -649,15 +649,15 @@ function renderUnitDetail(meta: MetaSaveState, unitId: UnitCodexId, idx: number,
     unitId === 'neutral'
       ? `
         <div class="hero-unit-trio neutral-mode">
-          <div class="pose-card"><img src="/sprites/buildings/camp_neutral_lv2.png" alt="中立营地" draggable="false" /><span>中立营地守卫</span></div>
-          <div class="pose-card main"><img src="/sprites/buildings/fortress_neutral_lv3.png" alt="中立要塞" draggable="false" /><span>中立要塞精锐</span></div>
+          <div class="pose-card"><img src="sprites/buildings/camp_neutral_lv2.png" alt="中立营地" draggable="false" /><span>中立营地守卫</span></div>
+          <div class="pose-card main"><img src="sprites/buildings/fortress_neutral_lv3.png" alt="中立要塞" draggable="false" /><span>中立要塞精锐</span></div>
         </div>
       `
       : `
         <div class="hero-unit-trio">
-          <div class="pose-card"><img src="/sprites/units/${unitId}_0.png" alt="行军姿态" draggable="false" /><span>行军姿态</span></div>
-          <div class="pose-card main"><img src="/sprites/units/${unitId}_1.png" alt="挥砍姿态" draggable="false" /><span>交锋攻击</span></div>
-          <div class="pose-card"><img src="/sprites/units/${unitId}_2.png" alt="冲锋姿态" draggable="false" /><span>疾步冲锋</span></div>
+          <div class="pose-card"><img src="sprites/units/${unitId}_0.png" alt="行军姿态" draggable="false" /><span>行军姿态</span></div>
+          <div class="pose-card main"><img src="sprites/units/${unitId}_1.png" alt="挥砍姿态" draggable="false" /><span>交锋攻击</span></div>
+          <div class="pose-card"><img src="sprites/units/${unitId}_2.png" alt="冲锋姿态" draggable="false" /><span>疾步冲锋</span></div>
         </div>
       `;
 
@@ -785,29 +785,29 @@ function renderBuildingOrAffixDetail(entryKey: string, idx: number, total: numbe
 
   const imgSets: Record<NodeType, Array<{ src: string; label: string }>> = {
     camp: [
-      { src: '/sprites/buildings/camp_player_lv1.png', label: 'Lv.1 营地' },
-      { src: '/sprites/buildings/camp_player_lv2.png', label: 'Lv.2 兵营' },
-      { src: '/sprites/buildings/camp_player_lv3.png', label: 'Lv.3 皇家大营' },
+      { src: 'sprites/buildings/camp_player_lv1.png', label: 'Lv.1 营地' },
+      { src: 'sprites/buildings/camp_player_lv2.png', label: 'Lv.2 兵营' },
+      { src: 'sprites/buildings/camp_player_lv3.png', label: 'Lv.3 皇家大营' },
     ],
     tower: [
-      { src: '/sprites/buildings/tower_base_lv1.png', label: 'Lv.1 瞭望塔' },
-      { src: '/sprites/buildings/tower_base_lv2.png', label: 'Lv.2 强弩塔' },
-      { src: '/sprites/buildings/tower_base_lv3.png', label: 'Lv.3 要塞箭楼' },
+      { src: 'sprites/buildings/tower_base_lv1.png', label: 'Lv.1 瞭望塔' },
+      { src: 'sprites/buildings/tower_base_lv2.png', label: 'Lv.2 强弩塔' },
+      { src: 'sprites/buildings/tower_base_lv3.png', label: 'Lv.3 要塞箭楼' },
     ],
     fortress: [
-      { src: '/sprites/buildings/fortress_player_lv1.png', label: 'Lv.1 石堡' },
-      { src: '/sprites/buildings/fortress_player_lv2.png', label: 'Lv.2 重装要塞' },
-      { src: '/sprites/buildings/fortress_player_lv3.png', label: 'Lv.3 雄关主堡' },
+      { src: 'sprites/buildings/fortress_player_lv1.png', label: 'Lv.1 石堡' },
+      { src: 'sprites/buildings/fortress_player_lv2.png', label: 'Lv.2 重装要塞' },
+      { src: 'sprites/buildings/fortress_player_lv3.png', label: 'Lv.3 雄关主堡' },
     ],
     spire: [
-      { src: '/sprites/buildings/spire_base_lv1.png', label: 'Lv.1 灵石碑' },
-      { src: '/sprites/buildings/spire_base_lv2.png', label: 'Lv.2 魔导塔' },
-      { src: '/sprites/buildings/spire_base_lv3.png', label: 'Lv.3 奥术尖塔' },
+      { src: 'sprites/buildings/spire_base_lv1.png', label: 'Lv.1 灵石碑' },
+      { src: 'sprites/buildings/spire_base_lv2.png', label: 'Lv.2 魔导塔' },
+      { src: 'sprites/buildings/spire_base_lv3.png', label: 'Lv.3 奥术尖塔' },
     ],
     altar: [
-      { src: '/sprites/buildings/altar_attack.png', label: '烈焰战神坛' },
-      { src: '/sprites/buildings/altar_speed.png', label: '疾风圣灵坛' },
-      { src: '/sprites/buildings/altar_production.png', label: '丰饶母神坛' },
+      { src: 'sprites/buildings/altar_attack.png', label: '烈焰战神坛' },
+      { src: 'sprites/buildings/altar_speed.png', label: '疾风圣灵坛' },
+      { src: 'sprites/buildings/altar_production.png', label: '丰饶母神坛' },
     ],
   };
 
@@ -837,7 +837,7 @@ function renderBuildingOrAffixDetail(entryKey: string, idx: number, total: numbe
 
   const leftHtml = `
     <div class="detail-left-showcase" style="--accent:#c28024">
-      <div class="detail-hero-frame bld-hero" style="background-image:url('/sprites/terrain/grass_meadow.png')">
+      <div class="detail-hero-frame bld-hero" style="background-image:url('sprites/terrain/grass_meadow.png')">
         <div class="hero-vignette"></div>
         <div class="hero-bld-trio">
           ${imgSets[bType]
@@ -992,7 +992,7 @@ function renderRelicDetail(meta: MetaSaveState, relicId: RelicId, idx: number, t
     <div class="detail-left-showcase${seen ? '' : ' is-locked'}" style="--accent:${rm.border}">
       <div class="detail-hero-frame relic-hero rarity-${def.rarity}">
         <div class="emblem-halo" style="background:radial-gradient(circle, ${rm.glow} 0%, transparent 72%)"></div>
-        <img class="hero-giant-icon relic-img" src="/sprites/relics/${def.id}.png" alt="${def.name}" draggable="false" />
+        <img class="hero-giant-icon relic-img" src="sprites/relics/${def.id}.png" alt="${def.name}" draggable="false" />
         <div class="hero-bottom-badge">${rm.label} · ${def.archetypeLabel}流派</div>
       </div>
 

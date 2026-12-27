@@ -63,58 +63,58 @@ class SpriteStore {
     const levels: readonly (1 | 2 | 3)[] = [1, 2, 3];
 
     for (const t of teams) {
-      tasks.push(this.loadOne(`b_camp_${t}`, `/sprites/buildings/camp_${t}.png`));
-      tasks.push(this.loadOne(`b_fortress_${t}`, `/sprites/buildings/fortress_${t}.png`));
+      tasks.push(this.loadOne(`b_camp_${t}`, `sprites/buildings/camp_${t}.png`));
+      tasks.push(this.loadOne(`b_fortress_${t}`, `sprites/buildings/fortress_${t}.png`));
       for (const lv of levels) {
-        tasks.push(this.loadOne(`b_camp_${t}_lv${lv}`, `/sprites/buildings/camp_${t}_lv${lv}.png`));
+        tasks.push(this.loadOne(`b_camp_${t}_lv${lv}`, `sprites/buildings/camp_${t}_lv${lv}.png`));
         tasks.push(
-          this.loadOne(`b_fortress_${t}_lv${lv}`, `/sprites/buildings/fortress_${t}_lv${lv}.png`)
+          this.loadOne(`b_fortress_${t}_lv${lv}`, `sprites/buildings/fortress_${t}_lv${lv}.png`)
         );
       }
     }
     for (const fac of ['elf', 'orc', 'undead'] as const) {
-      tasks.push(this.loadOne(`b_camp_fac_${fac}`, `/sprites/buildings/camp_${fac}.png`));
-      tasks.push(this.loadOne(`b_fortress_fac_${fac}`, `/sprites/buildings/fortress_${fac}.png`));
+      tasks.push(this.loadOne(`b_camp_fac_${fac}`, `sprites/buildings/camp_${fac}.png`));
+      tasks.push(this.loadOne(`b_fortress_fac_${fac}`, `sprites/buildings/fortress_${fac}.png`));
       for (const lv of levels) {
         tasks.push(
-          this.loadOne(`b_camp_fac_${fac}_lv${lv}`, `/sprites/buildings/camp_${fac}_lv${lv}.png`)
+          this.loadOne(`b_camp_fac_${fac}_lv${lv}`, `sprites/buildings/camp_${fac}_lv${lv}.png`)
         );
         tasks.push(
           this.loadOne(
             `b_fortress_fac_${fac}_lv${lv}`,
-            `/sprites/buildings/fortress_${fac}_lv${lv}.png`
+            `sprites/buildings/fortress_${fac}_lv${lv}.png`
           )
         );
       }
     }
-    tasks.push(this.loadOne('b_tower_base', '/sprites/buildings/tower_base.png'));
-    tasks.push(this.loadOne('b_spire_base', '/sprites/buildings/spire_base.png'));
+    tasks.push(this.loadOne('b_tower_base', 'sprites/buildings/tower_base.png'));
+    tasks.push(this.loadOne('b_spire_base', 'sprites/buildings/spire_base.png'));
     for (const lv of levels) {
-      tasks.push(this.loadOne(`b_tower_base_lv${lv}`, `/sprites/buildings/tower_base_lv${lv}.png`));
-      tasks.push(this.loadOne(`b_spire_base_lv${lv}`, `/sprites/buildings/spire_base_lv${lv}.png`));
+      tasks.push(this.loadOne(`b_tower_base_lv${lv}`, `sprites/buildings/tower_base_lv${lv}.png`));
+      tasks.push(this.loadOne(`b_spire_base_lv${lv}`, `sprites/buildings/spire_base_lv${lv}.png`));
     }
-    tasks.push(this.loadOne('b_altar_base', '/sprites/buildings/altar_base.png'));
+    tasks.push(this.loadOne('b_altar_base', 'sprites/buildings/altar_base.png'));
     for (const buff of ['attack', 'speed', 'production'] as const) {
-      tasks.push(this.loadOne(`b_altar_${buff}`, `/sprites/buildings/altar_${buff}.png`));
+      tasks.push(this.loadOne(`b_altar_${buff}`, `sprites/buildings/altar_${buff}.png`));
     }
-    tasks.push(this.loadOne('b_boss_obsidian', '/sprites/buildings/boss_obsidian.png'));
-    tasks.push(this.loadOne('b_boss_frost', '/sprites/buildings/boss_frost.png'));
-    tasks.push(this.loadOne('b_boss_void', '/sprites/buildings/boss_void.png'));
+    tasks.push(this.loadOne('b_boss_obsidian', 'sprites/buildings/boss_obsidian.png'));
+    tasks.push(this.loadOne('b_boss_frost', 'sprites/buildings/boss_frost.png'));
+    tasks.push(this.loadOne('b_boss_void', 'sprites/buildings/boss_void.png'));
 
     const bossKeys: readonly BossAssetKey[] = ['boss_frost', 'boss_void', 'boss_obsidian'];
     for (const bk of bossKeys) {
       for (const btype of ['camp', 'fortress', 'tower', 'spire'] as const) {
-        tasks.push(this.loadOne(`b_${btype}_${bk}`, `/sprites/buildings/${btype}_${bk}.png`));
+        tasks.push(this.loadOne(`b_${btype}_${bk}`, `sprites/buildings/${btype}_${bk}.png`));
       }
       for (let i = 0; i < 3; i++) {
-        tasks.push(this.loadOne(`u_${bk}_${i}`, `/sprites/units/${bk}_${i}.png`));
+        tasks.push(this.loadOne(`u_${bk}_${i}`, `sprites/units/${bk}_${i}.png`));
       }
     }
 
     const factions: UnitFactionKey[] = ['human', 'elf', 'orc', 'undead'];
     for (const fac of factions) {
       for (let i = 0; i < 3; i++) {
-        tasks.push(this.loadOne(`u_${fac}_${i}`, `/sprites/units/${fac}_${i}.png`));
+        tasks.push(this.loadOne(`u_${fac}_${i}`, `sprites/units/${fac}_${i}.png`));
       }
     }
 
@@ -128,7 +128,7 @@ class SpriteStore {
       'boss_obsidian',
     ];
     for (const th of themes) {
-      tasks.push(this.loadOne(`t_grass_${th}`, `/sprites/terrain/grass_${th}.png`));
+      tasks.push(this.loadOne(`t_grass_${th}`, `sprites/terrain/grass_${th}.png`));
     }
 
     // Matching hand-drawn scenery props
@@ -143,38 +143,38 @@ class SpriteStore {
       'flowers',
     ];
     for (const kind of allScenery) {
-      tasks.push(this.loadOne(`s_${kind}_meadow`, `/sprites/scenery/${kind}.png`));
+      tasks.push(this.loadOne(`s_${kind}_meadow`, `sprites/scenery/${kind}.png`));
       if (THEMED_SCENERY.has(kind)) {
-        tasks.push(this.loadOne(`s_${kind}_autumn`, `/sprites/scenery/${kind}_autumn.png`));
-        tasks.push(this.loadOne(`s_${kind}_highland`, `/sprites/scenery/${kind}_highland.png`));
+        tasks.push(this.loadOne(`s_${kind}_autumn`, `sprites/scenery/${kind}_autumn.png`));
+        tasks.push(this.loadOne(`s_${kind}_highland`, `sprites/scenery/${kind}_highland.png`));
         for (const bk of bossKeys) {
-          tasks.push(this.loadOne(`s_${kind}_${bk}`, `/sprites/scenery/${kind}_${bk}.png`));
+          tasks.push(this.loadOne(`s_${kind}_${bk}`, `sprites/scenery/${kind}_${bk}.png`));
         }
       } else if (BOSS_SCENERY.has(kind)) {
         for (const bk of bossKeys) {
-          tasks.push(this.loadOne(`s_${kind}_${bk}`, `/sprites/scenery/${kind}_${bk}.png`));
+          tasks.push(this.loadOne(`s_${kind}_${bk}`, `sprites/scenery/${kind}_${bk}.png`));
         }
       }
     }
 
     // Hand-drawn 2D spell icons, relic icons, faction emblems, elite affixes, UI icons & act map backgrounds
     for (const spId of ALL_SPELL_IDS) {
-      tasks.push(this.loadOne(`sp_${spId}`, `/sprites/spells/${spId}.png`));
+      tasks.push(this.loadOne(`sp_${spId}`, `sprites/spells/${spId}.png`));
     }
     for (const rel of RELIC_LIST) {
-      tasks.push(this.loadOne(`rel_${rel.id}`, `/sprites/relics/${rel.id}.png`));
+      tasks.push(this.loadOne(`rel_${rel.id}`, `sprites/relics/${rel.id}.png`));
     }
     for (const fac of factions) {
-      tasks.push(this.loadOne(`fac_${fac}`, `/sprites/factions/${fac}.png`));
+      tasks.push(this.loadOne(`fac_${fac}`, `sprites/factions/${fac}.png`));
     }
     for (const af of ALL_ELITE_AFFIX_IDS) {
-      tasks.push(this.loadOne(`aff_${af}`, `/sprites/affixes/${af}.png`));
+      tasks.push(this.loadOne(`aff_${af}`, `sprites/affixes/${af}.png`));
     }
     for (const nt of ['battle', 'elite', 'event', 'camp', 'shop', 'boss'] as const) {
-      tasks.push(this.loadOne(`ui_node_${nt}`, `/sprites/ui/node_${nt}.png`));
+      tasks.push(this.loadOne(`ui_node_${nt}`, `sprites/ui/node_${nt}.png`));
     }
     for (const cr of ['casual', 'standard', 'hard', 'master'] as const) {
-      tasks.push(this.loadOne(`ui_crown_${cr}`, `/sprites/ui/crown_${cr}.png`));
+      tasks.push(this.loadOne(`ui_crown_${cr}`, `sprites/ui/crown_${cr}.png`));
     }
     for (const md of [
       'blitzkrieg',
@@ -186,10 +186,10 @@ class SpriteStore {
       'boss_slayer',
       'relic_collector',
     ] as const) {
-      tasks.push(this.loadOne(`ui_medal_${md}`, `/sprites/ui/medal_${md}.png`));
+      tasks.push(this.loadOne(`ui_medal_${md}`, `sprites/ui/medal_${md}.png`));
     }
     for (const act of [1, 2, 3] as const) {
-      tasks.push(this.loadOne(`ui_map_act${act}`, `/sprites/ui/map_act${act}.jpg`));
+      tasks.push(this.loadOne(`ui_map_act${act}`, `sprites/ui/map_act${act}.jpg`));
     }
 
     await Promise.all(tasks);
