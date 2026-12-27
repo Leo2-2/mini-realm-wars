@@ -6548,8 +6548,8 @@ html.mobile-landscape-rotated #app {
   position: fixed;
   top: 0;
   left: 0;
-  width: 100dvh;
-  height: 100dvw;
+  width: var(--app-rot-w, 100dvh);
+  height: var(--app-rot-h, 100dvw);
   transform-origin: top left;
   transform: rotate(90deg) translateY(-100%);
   overflow: hidden;
@@ -6564,80 +6564,162 @@ html.mobile-landscape-rotated .dev-drawer {
   max-height: calc(100% - 76px);
 }
 
-/* Compact landscape proportions (applies both to rotated portrait phones & native landscape phones) */
+/* Compact landscape proportions (applies both to rotated portrait phones & native landscape phones)
+   Grid layout moves the 2 spell buttons to a right-side Kingdom Rush thumb rail so the battlefield
+   canvas gets 100% of remaining vertical height! */
+html.mobile-landscape-compact #app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 74px;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
 html.mobile-landscape-compact #top-bar {
-  padding: 3px 8px;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  flex-wrap: nowrap !important;
+  padding: 2px 7px;
   gap: 5px;
+  min-height: 29px;
+  border-bottom-width: 2px;
 }
 
-html.mobile-landscape-compact .crown-icon {
-  width: 24px;
-  height: 24px;
-  font-size: 14px;
+html.mobile-landscape-compact .top-left {
+  flex-wrap: nowrap !important;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-html.mobile-landscape-compact .brand-title {
-  font-size: 12px;
+html.mobile-landscape-compact .top-left::-webkit-scrollbar {
+  display: none;
 }
 
+html.mobile-landscape-compact .top-right {
+  flex-wrap: nowrap !important;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+html.mobile-landscape-compact .brand-badge,
 html.mobile-landscape-compact .brand-sub,
 html.mobile-landscape-compact #map-label {
-  display: none;
+  display: none !important;
 }
 
 html.mobile-landscape-compact .stat-pill {
-  padding: 2px 7px;
-  font-size: 11px;
-  gap: 4px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  gap: 3px;
+  border-width: 1.5px;
 }
 
 html.mobile-landscape-compact .hud-btn {
-  min-height: 30px;
-  padding: 3px 8px;
-  font-size: 11.5px;
-  border-radius: 8px;
+  min-height: 23px;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  border-width: 1.5px;
+  border-radius: 7px;
+  box-shadow: 0 1px 0 #1f140d;
+}
+
+html.mobile-landscape-compact #stage-wrap {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
 }
 
 html.mobile-landscape-compact #bottom-bar {
-  padding: 4px 10px;
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 4px;
   gap: 8px;
+  border-top: none;
+  border-left: 3px solid #221710;
+  background: linear-gradient(180deg, #4b382a 0%, #312319 100%);
 }
 
 html.mobile-landscape-compact .hint-strip {
-  display: none;
+  display: none !important;
 }
 
 html.mobile-landscape-compact .spells-dock {
-  justify-content: flex-start;
-  width: auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  gap: 10px;
 }
 
 html.mobile-landscape-compact .spell-btn {
   flex: 0 0 auto;
-  min-height: 38px;
-  min-width: 144px;
-  max-width: 230px;
-  padding: 4px 10px;
-  gap: 6px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  min-width: 0;
+  max-width: 64px;
+  min-height: 76px;
+  padding: 6px 3px 5px;
+  gap: 4px;
   border-width: 2.5px;
-  border-radius: 10px;
+  border-radius: 12px;
+  text-align: center;
 }
 
 html.mobile-landscape-compact .spell-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+}
+
+html.mobile-landscape-compact .spell-meta {
+  align-items: center;
+  width: 100%;
 }
 
 html.mobile-landscape-compact .spell-name {
-  font-size: 12px;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  font-size: 10px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+html.mobile-landscape-compact .spell-lv-badge {
+  font-size: 8.5px;
+  padding: 0 4px;
 }
 
 html.mobile-landscape-compact .spell-sub {
-  font-size: 10px;
+  display: none !important;
+}
+
+html.mobile-landscape-compact .spell-cd-text {
+  right: auto;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 16px;
 }
 
 html.mobile-landscape-compact .boss-hud-banner {
+  top: 3px;
+  padding: 2px 9px;
+  font-size: 10px;
+}
+
+html.mobile-landscape-compact .battle-relics-bar {
+  top: 3px;
+  left: 5px;
+  gap: 3px;
+}
+
+html.mobile-landscape-compact #toast {
   top: 6px;
   padding: 3px 10px;
   font-size: 11px;
@@ -6774,21 +6856,21 @@ html.mobile-landscape-compact .kr-stone-close-tab span {
 /* Faction Select (Screen 3) — Restore wide 4-col landscape grid in compact height */
 html.mobile-landscape-compact .kr-title-stage,
 html.mobile-landscape-compact .kr-starter-stage {
-  padding: 8px 14px 12px;
+  padding: 5px 10px 6px;
 }
 
 html.mobile-landscape-compact .kr-title-crest-bar {
-  grid-template-columns: 126px 1fr 126px;
+  grid-template-columns: 120px 1fr 120px;
   gap: 8px;
-  margin-bottom: -10px;
-  padding: 0 8px;
+  margin-bottom: -8px;
+  padding: 0 6px;
 }
 
 html.mobile-landscape-compact .kr-top-wood-pill {
-  min-height: 32px;
-  padding: 4px 10px;
-  font-size: 11.5px;
-  margin-bottom: 4px;
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 11px;
+  margin-bottom: 3px;
 }
 
 html.mobile-landscape-compact .kr-top-wood-pill.is-left {
@@ -6799,280 +6881,404 @@ html.mobile-landscape-compact .kr-top-wood-pill.is-right {
   justify-self: end !important;
 }
 
-html.mobile-landscape-compact .kr-royal-crest,
-html.mobile-landscape-compact .kr-starter-emblem-crest {
-  width: 34px;
-  height: 34px;
-  font-size: 18px;
-  margin-bottom: -9px;
-  border-width: 2.5px;
+html.mobile-landscape-compact .kr-royal-crest {
+  width: 28px;
+  height: 28px;
+  font-size: 15px;
+  margin-bottom: -7px;
+  border-width: 2px;
 }
 
-html.mobile-landscape-compact .kr-starter-emblem-crest img {
-  width: 24px;
-  height: 24px;
+html.mobile-landscape-compact .kr-starter-emblem-crest {
+  display: none;
+}
+
+html.mobile-landscape-compact .kr-starter-ribbon-wrap {
+  margin-bottom: -7px;
 }
 
 html.mobile-landscape-compact .kr-ribbon-banner {
-  padding: 7px 26px 5px;
+  padding: 4px 22px 4px;
 }
 
 html.mobile-landscape-compact .kr-ribbon-banner::before,
 html.mobile-landscape-compact .kr-ribbon-banner::after {
   display: block;
-  width: 24px;
-  top: 7px;
+  width: 20px;
+  top: 5px;
 }
 
-html.mobile-landscape-compact .kr-ribbon-banner::before { left: -18px; }
-html.mobile-landscape-compact .kr-ribbon-banner::after { right: -18px; }
+html.mobile-landscape-compact .kr-ribbon-banner::before { left: -15px; }
+html.mobile-landscape-compact .kr-ribbon-banner::after { right: -15px; }
 
 html.mobile-landscape-compact .kr-ribbon-banner h1,
 html.mobile-landscape-compact .kr-ribbon-banner h2 {
-  font-size: 16px;
+  font-size: 14.5px;
   letter-spacing: 1px;
 }
 
 html.mobile-landscape-compact .kr-ribbon-subplate {
-  font-size: 10px;
-  padding: 2px 10px;
+  display: none;
 }
 
 html.mobile-landscape-compact .kr-wood-panel {
-  padding: 7px;
-  border-radius: 16px;
+  padding: 6px;
+  border-radius: 14px;
 }
 
 html.mobile-landscape-compact .kr-parchment-body {
-  padding: 13px 11px 10px;
-  border-radius: 11px;
+  padding: 10px 10px 8px;
+  border-radius: 10px;
 }
 
 html.mobile-landscape-compact .kr-section {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
+}
+
+html.mobile-landscape-compact .kr-section-head {
+  margin-bottom: 5px;
+}
+
+html.mobile-landscape-compact .kr-section-title {
+  font-size: 12px;
+}
+
+html.mobile-landscape-compact .kr-fair-seal {
+  font-size: 9.5px;
+  padding: 1px 7px;
 }
 
 html.mobile-landscape-compact .kr-faction-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 7px;
-  margin-bottom: 7px;
-}
-
-html.mobile-landscape-compact .kr-faction-card {
-  padding: 0 6px 6px;
-  border-width: 2.5px;
-  border-radius: 11px;
-}
-
-html.mobile-landscape-compact .kr-fac-banner-top {
-  width: calc(100% + 12px);
-  margin: 0 -6px 4px;
-  padding: 2px 6px;
-}
-
-html.mobile-landscape-compact .kr-fac-status {
-  font-size: 9.5px;
-}
-
-html.mobile-landscape-compact .kr-fac-emblem-ring {
-  width: 36px;
-  height: 36px;
-}
-
-html.mobile-landscape-compact .kr-fac-emblem-ring img {
-  width: 28px;
-  height: 28px;
-}
-
-html.mobile-landscape-compact .kr-fac-unit-sprite {
-  width: 26px;
-  height: 26px;
-}
-
-html.mobile-landscape-compact .kr-fac-name {
-  font-size: 12.5px;
-}
-
-html.mobile-landscape-compact .kr-fac-sub {
-  font-size: 9.5px;
-}
-
-html.mobile-landscape-compact .kr-fac-sig {
-  margin-top: 4px;
-  font-size: 10px;
-  padding: 1px 6px 1px 4px;
-}
-
-html.mobile-landscape-compact .kr-faction-dossier {
-  flex-direction: row;
-  gap: 10px;
-  padding: 6px 10px;
-}
-
-html.mobile-landscape-compact .kr-dossier-diorama {
-  width: 84px;
-  min-height: 54px;
-  padding-bottom: 14px;
-}
-
-html.mobile-landscape-compact .kr-dossier-fortress {
-  width: 44px;
-  height: 44px;
-}
-
-html.mobile-landscape-compact .kr-dossier-unit {
-  width: 24px;
-  height: 24px;
-}
-
-html.mobile-landscape-compact .kr-dossier-plate {
-  font-size: 9px;
-}
-
-html.mobile-landscape-compact .kr-dossier-body {
-  font-size: 11px;
-  gap: 3px;
-}
-
-html.mobile-landscape-compact .kr-dossier-tag {
-  font-size: 9.5px;
-  padding: 1px 6px;
-}
-
-html.mobile-landscape-compact .kr-war-cta {
-  min-height: 40px;
-  padding: 7px 14px;
-  font-size: 14px;
-  border-radius: 11px;
-}
-
-/* Settings Modal in Compact Landscape */
-html.mobile-landscape-compact .kr-settings-wrap {
-  width: min(640px, calc(100% - 76px));
-}
-
-html.mobile-landscape-compact .kr-settings-body {
-  padding: 10px 12px;
-}
-
-html.mobile-landscape-compact .kr-settings-diff-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-}
-
-html.mobile-landscape-compact .kr-diff-card {
-  padding: 5px 8px;
-}
-
-html.mobile-landscape-compact .kr-diff-shield {
-  width: 30px;
-  height: 32px;
-}
-
-html.mobile-landscape-compact .kr-diff-inscription {
-  margin-top: 5px;
-  padding: 4px 9px;
-  font-size: 11px;
-}
-
-html.mobile-landscape-compact .kr-settings-audio-row {
-  padding: 6px 10px;
-  margin-bottom: 8px;
-}
-
-/* Starter Spell 3-Pick in Compact Landscape */
-html.mobile-landscape-compact .run-topbar {
-  padding: 4px 10px;
-  gap: 5px;
-}
-
-html.mobile-landscape-compact .run-pill,
-html.mobile-landscape-compact .run-spell-chip {
-  padding: 2px 7px;
-  font-size: 11px;
-}
-
-html.mobile-landscape-compact .kr-loadout-rack {
-  grid-template-columns: 1fr auto 1fr;
   gap: 6px;
   margin-bottom: 6px;
 }
 
-html.mobile-landscape-compact .kr-slot-box {
-  padding: 4px 8px;
-  gap: 7px;
+html.mobile-landscape-compact .kr-faction-card {
+  padding: 0 5px 5px;
+  border-width: 2px;
+  border-radius: 10px;
 }
 
-html.mobile-landscape-compact .kr-slot-icon-frame {
+html.mobile-landscape-compact .kr-fac-banner-top {
+  width: calc(100% + 10px);
+  margin: 0 -5px 3px;
+  padding: 1px 5px;
+}
+
+html.mobile-landscape-compact .kr-fac-status {
+  font-size: 9px;
+}
+
+html.mobile-landscape-compact .kr-fac-emblem-ring {
   width: 32px;
   height: 32px;
-  border-radius: 8px;
 }
 
-html.mobile-landscape-compact .kr-slot-icon-frame img {
+html.mobile-landscape-compact .kr-fac-emblem-ring img {
   width: 24px;
   height: 24px;
 }
 
+html.mobile-landscape-compact .kr-fac-unit-sprite {
+  width: 22px;
+  height: 22px;
+}
+
+html.mobile-landscape-compact .kr-fac-name {
+  font-size: 12px;
+}
+
+html.mobile-landscape-compact .kr-fac-sub {
+  font-size: 9px;
+}
+
+html.mobile-landscape-compact .kr-fac-sig {
+  margin-top: 3px;
+  font-size: 9.5px;
+  padding: 1px 5px 1px 4px;
+}
+
+html.mobile-landscape-compact .kr-faction-dossier {
+  flex-direction: row;
+  gap: 8px;
+  padding: 5px 9px;
+}
+
+html.mobile-landscape-compact .kr-dossier-diorama {
+  width: 76px;
+  min-height: 46px;
+  padding-bottom: 12px;
+}
+
+html.mobile-landscape-compact .kr-dossier-fortress {
+  width: 38px;
+  height: 38px;
+}
+
+html.mobile-landscape-compact .kr-dossier-unit {
+  width: 20px;
+  height: 20px;
+}
+
+html.mobile-landscape-compact .kr-dossier-plate {
+  font-size: 8.5px;
+}
+
+html.mobile-landscape-compact .kr-dossier-body {
+  font-size: 10.5px;
+  gap: 2px;
+  line-height: 1.3;
+}
+
+html.mobile-landscape-compact .kr-dossier-tag {
+  font-size: 9px;
+  padding: 1px 6px;
+}
+
+html.mobile-landscape-compact .kr-war-cta {
+  min-height: 35px;
+  padding: 5px 12px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+
+/* Settings Modal in Compact Landscape */
+html.mobile-landscape-compact .kr-settings-backdrop {
+  padding: 8px 12px;
+}
+
+html.mobile-landscape-compact .kr-settings-wrap {
+  width: min(640px, calc(100% - 70px));
+  max-height: 94%;
+}
+
+html.mobile-landscape-compact .kr-settings-panel {
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+html.mobile-landscape-compact .kr-settings-body {
+  padding: 8px 10px;
+  overflow-y: auto;
+  max-height: calc(100% - 34px);
+}
+
+html.mobile-landscape-compact .kr-settings-diff-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+html.mobile-landscape-compact .kr-diff-card {
+  padding: 4px 7px;
+}
+
+html.mobile-landscape-compact .kr-diff-shield {
+  width: 28px;
+  height: 30px;
+}
+
+html.mobile-landscape-compact .kr-diff-inscription {
+  margin-top: 4px;
+  padding: 3px 8px;
+  font-size: 10.5px;
+}
+
+html.mobile-landscape-compact .kr-settings-audio-row {
+  padding: 5px 9px;
+  margin-bottom: 6px;
+}
+
+html.mobile-landscape-compact .kr-settings-audio-label strong {
+  font-size: 12px;
+}
+
+html.mobile-landscape-compact .kr-settings-audio-label span {
+  font-size: 10px;
+}
+
+/* Run Topbar & Starter Spell 3-Pick in Compact Landscape — Zero vertical overflow! */
+html.mobile-landscape-compact .run-topbar {
+  flex-wrap: nowrap !important;
+  padding: 2px 8px;
+  gap: 5px;
+  min-height: 29px;
+  overflow: hidden;
+  border-bottom-width: 2px;
+}
+
+html.mobile-landscape-compact .run-topbar-group,
+html.mobile-landscape-compact .run-topbar-spells {
+  flex-wrap: nowrap !important;
+  gap: 4px;
+  min-width: 0;
+}
+
+html.mobile-landscape-compact .run-topbar-group:first-child {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+html.mobile-landscape-compact .run-topbar-group:first-child::-webkit-scrollbar {
+  display: none;
+}
+
+html.mobile-landscape-compact .boss-preview-pill {
+  display: none !important;
+}
+
+html.mobile-landscape-compact .run-pill,
+html.mobile-landscape-compact .run-spell-chip {
+  padding: 1px 6px;
+  font-size: 10.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+html.mobile-landscape-compact .run-back-btn {
+  min-height: 23px;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+
+html.mobile-landscape-compact .kr-starter-shell {
+  width: min(820px, 100%);
+  margin: auto 0;
+}
+
+html.mobile-landscape-compact .kr-loadout-rack {
+  grid-template-columns: 1fr auto 1fr;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+html.mobile-landscape-compact .kr-slot-box {
+  padding: 3px 7px;
+  gap: 6px;
+  border-width: 2px;
+  border-radius: 9px;
+}
+
+html.mobile-landscape-compact .kr-slot-icon-frame {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border-width: 2px;
+  font-size: 14px;
+}
+
+html.mobile-landscape-compact .kr-slot-icon-frame img {
+  width: 20px;
+  height: 20px;
+}
+
+html.mobile-landscape-compact .kr-slot-head {
+  margin-bottom: 1px;
+}
+
+html.mobile-landscape-compact .kr-slot-tag {
+  font-size: 9px;
+  padding: 0 5px;
+}
+
+html.mobile-landscape-compact .kr-slot-cd {
+  font-size: 9.5px;
+}
+
 html.mobile-landscape-compact .kr-slot-title {
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 html.mobile-landscape-compact .kr-slot-desc {
   display: none;
 }
 
+html.mobile-landscape-compact .kr-slot-plus {
+  width: 20px;
+  height: 20px;
+  font-size: 13px;
+  border-width: 2px;
+}
+
 html.mobile-landscape-compact .kr-spell-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 7px;
+}
+
+html.mobile-landscape-compact .kr-spell-tablet {
+  border-width: 2.5px;
+  border-radius: 12px;
+  box-shadow: 0 3px 0 #24140a, 0 6px 12px rgba(0, 0, 0, 0.22);
 }
 
 html.mobile-landscape-compact .kr-tablet-stage {
-  padding: 6px 8px 12px;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  min-height: 46px;
+  border-bottom-width: 2px;
 }
 
 html.mobile-landscape-compact .kr-spell-medallion {
-  width: 50px;
-  height: 50px;
-  border-width: 2.5px;
+  width: 38px;
+  height: 38px;
+  border-width: 2px;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px #23140b, 0 0 12px color-mix(in srgb, var(--spell-accent, #5588ff) 55%, transparent);
 }
 
 html.mobile-landscape-compact .kr-spell-hero-img {
-  width: 38px;
-  height: 38px;
+  width: 28px;
+  height: 28px;
 }
 
 html.mobile-landscape-compact .kr-tablet-cd {
-  top: 5px;
+  top: 4px;
   right: 5px;
   padding: 1px 5px;
-  font-size: 9.5px;
+  font-size: 9px;
+  border-width: 1.5px;
 }
 
 html.mobile-landscape-compact .kr-tablet-role {
-  bottom: -9px;
-  padding: 1px 8px;
+  position: static;
+  transform: none;
+  padding: 1px 6px;
   font-size: 9.5px;
+  border-width: 1.5px;
+  box-shadow: none;
 }
 
 html.mobile-landscape-compact .kr-tablet-body {
-  padding: 11px 8px 5px;
+  padding: 5px 7px 4px;
   gap: 3px;
 }
 
 html.mobile-landscape-compact .kr-tablet-name {
   font-size: 13px;
+  text-align: left;
 }
 
 html.mobile-landscape-compact .kr-tablet-lv1,
 html.mobile-landscape-compact .kr-tablet-lv3 {
   font-size: 10px;
-  line-height: 1.3;
+  line-height: 1.24;
   padding: 3px 5px;
+  gap: 4px;
 }
 
 html.mobile-landscape-compact .kr-tablet-lv1 {
   padding: 0;
+}
+
+html.mobile-landscape-compact .kr-lv-chip {
+  font-size: 9px;
+  padding: 0 4px;
 }
 
 html.mobile-landscape-compact .kr-tablet-hint {
@@ -7080,9 +7286,71 @@ html.mobile-landscape-compact .kr-tablet-hint {
 }
 
 html.mobile-landscape-compact .kr-tablet-cta {
-  margin: 0 7px 6px;
-  padding: 4px 8px;
+  margin: 0 6px 6px;
+  padding: 4px 6px;
   font-size: 11px;
+  border-width: 2px;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 #1f1108;
+}
+
+/* Restore multi-column landscape layouts for Reward / Camp / Shop / Event in compact mobile */
+html.mobile-landscape-compact .run-center-scroll {
+  padding: 8px 10px 12px;
+}
+
+html.mobile-landscape-compact .run-card {
+  padding: 11px 13px 12px;
+  border-radius: 16px;
+}
+
+html.mobile-landscape-compact .phase-header {
+  margin-bottom: 8px;
+  gap: 8px;
+}
+
+html.mobile-landscape-compact .phase-icon {
+  width: 34px;
+  height: 34px;
+  font-size: 18px;
+  border-radius: 10px;
+}
+
+html.mobile-landscape-compact .phase-header h2 {
+  font-size: 16px;
+}
+
+html.mobile-landscape-compact .phase-header p {
+  font-size: 11px;
+}
+
+html.mobile-landscape-compact .spoils-banner {
+  padding: 5px 9px;
+  font-size: 11.5px;
+  margin-bottom: 8px;
+}
+
+html.mobile-landscape-compact .reward-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+html.mobile-landscape-compact .reward-card {
+  padding: 9px 10px;
+  gap: 5px;
+  border-radius: 12px;
+}
+
+html.mobile-landscape-compact .camp-grid,
+html.mobile-landscape-compact .shop-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+html.mobile-landscape-compact .camp-card,
+html.mobile-landscape-compact .shop-item-card {
+  padding: 9px 10px;
+  gap: 5px;
 }
 
 /* Codex Book in Compact Landscape — Restore full 2-page spread */

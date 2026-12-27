@@ -4,7 +4,7 @@ import { GameEngine } from './engine';
 import { sampleQuadCurve } from './maps';
 import { getSpellDef } from './spells';
 import { NodeState, SpellId, Vec2 } from './types';
-import { isRotatedLandscape } from './viewport';
+import { isCompactLandscape, isRotatedLandscape } from './viewport';
 
 export interface DragVisualState {
   active: boolean;
@@ -142,6 +142,57 @@ export class InputController {
   public updateViewport(cssWidth: number, cssHeight: number): void {
     const worldW = this.engine.worldWidth;
     const worldH = this.engine.worldHeight;
+
+    if (isCompactLandscape() && this.engine.nodes.length > 0) {
+      // Smart mobile framing: crop excess decorative forest margins so nodes, roads & soldiers
+      // fill the compact phone landscape viewport (~60-85% larger linear scale!)
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+
+      for (const n of this.engine.nodes) {
+        const r = NODE_CONFIG[n.type].radius;
+        const padX = r + (n.isBossCore ? 58 : 42);
+        const padTop = r + (n.isBossCore ? 76 : n.type === 'altar' || n.isBossAnchor ? 60 : 52);
+        const padBot = r + 38;
+        if (n.x - padX < minX) minX = n.x - padX;
+        if (n.x + padX > maxX) maxX = n.x + padX;
+        if (n.y - padTop < minY) minY = n.y - padTop;
+        if (n.y + padBot > maxY) maxY = n.y + padBot;
+      }
+
+      for (const e of this.engine.edges) {
+        const a = this.engine.nodeMap.get(e.from);
+        const b = this.engine.nodeMap.get(e.to);
+        if (!a || !b) continue;
+        const mid = sampleQuadCurve(a, { x: e.cx, y: e.cy }, b, 0.5);
+        if (mid.x - 32 < minX) minX = mid.x - 32;
+        if (mid.x + 32 > maxX) maxX = mid.x + 32;
+        if (mid.y - 32 < minY) minY = mid.y - 32;
+        if (mid.y + 32 > maxY) maxY = mid.y + 32;
+      }
+
+      if (this.engine.bossId) {
+        minY -= 20;
+      }
+
+      minX = Math.max(0, minX);
+      maxX = Math.min(worldW, maxX);
+      minY = Math.max(0, minY);
+      maxY = Math.min(worldH, maxY);
+
+      const viewW = Math.max(320, maxX - minX);
+      const viewH = Math.max(240, maxY - minY);
+      const scale = Math.min(cssWidth / viewW, cssHeight / viewH);
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      const offsetX = cssWidth / 2 - cx * scale;
+      const offsetY = cssHeight / 2 - cy * scale;
+      this.transform = { scale, offsetX, offsetY };
+      return;
+    }
+
     const scale = Math.min(cssWidth / worldW, cssHeight / worldH);
     const offsetX = (cssWidth - worldW * scale) / 2;
     const offsetY = (cssHeight - worldH * scale) / 2;
@@ -149,7 +200,8 @@ export class InputController {
   }
 
   private getMapUiScale(): number {
-    return Math.max(1, this.engine.worldWidth / WORLD_WIDTH);
+    const base = Math.max(1, this.engine.worldWidth / WORLD_WIDTH);
+    return isCompactLandscape() ? base * 1.18 : base;
   }
 
   private getUpgradeBadgePos(n: NodeState): Vec2 {
@@ -190,10 +242,11 @@ export class InputController {
 
   private hitNode(pos: Vec2, extraPad = 10): NodeState | null {
     const uiScale = this.getMapUiScale();
+    const touchBonus = isCompactLandscape() ? 4 : 0;
     let best: NodeState | null = null;
     let bestD = Infinity;
     for (const n of this.engine.nodes) {
-      const hitR = NODE_CONFIG[n.type].radius + extraPad * uiScale;
+      const hitR = NODE_CONFIG[n.type].radius + (extraPad + touchBonus) * uiScale;
       const d = Math.hypot(pos.x - n.x, pos.y - n.y);
       if (d <= hitR && d < bestD) {
         bestD = d;

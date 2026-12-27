@@ -6,6 +6,7 @@ import { sampleQuadCurve } from './maps';
 import { sprites } from './sprites';
 import { EdgeState, NodeState, SceneryKind, SceneryProp, SoldierState, TerrainTheme, Vec2 } from './types';
 import { VfxRenderer } from './vfx';
+import { isCompactLandscape } from './viewport';
 
 interface ThemePalette {
   bgFallback: string;
@@ -1235,8 +1236,10 @@ export class GameRenderer {
         }
       }
 
-      // Golden upgrade badge on player's upgradeable nodes (scales mildly on large Act 2/3 maps for crisp touch legibility)
-      const uiScale = 1 + Math.max(0, engine.worldWidth / WORLD_WIDTH - 1) * 0.65;
+      // Golden upgrade badge on player's upgradeable nodes (scales mildly on large Act 2/3 maps & mobile for crisp touch legibility)
+      const uiScale =
+        (1 + Math.max(0, engine.worldWidth / WORLD_WIDTH - 1) * 0.65) *
+        (isCompactLandscape() ? 1.18 : 1);
       if (n.team === 'player' && engine.canUpgradeNode(n) && !engine.paused) {
         const upBob = Math.sin(this.animTime * 5.5) * 2.5;
         const bx = cfg.radius * 0.78 * uiScale;
