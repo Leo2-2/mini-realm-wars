@@ -30,6 +30,11 @@ import {
   SIGNATURE_SPELL_BY_FACTION,
 } from './spells';
 import { DifficultyId, FactionId, RelicId, SpellId, UniversalSpellId } from './types';
+import {
+  canRequestNativeLandscapeFullscreen,
+  isRotatedLandscape,
+  requestNativeLandscapeFullscreen,
+} from './viewport';
 
 export type TitleScreenView = 'menu' | 'saves' | 'faction';
 
@@ -729,6 +734,28 @@ export class RunUIController {
     audioRow.appendChild(muteToggle);
     inner.appendChild(audioRow);
 
+    if (canRequestNativeLandscapeFullscreen()) {
+      const fsRow = document.createElement('div');
+      fsRow.className = 'kr-settings-audio-row';
+      fsRow.innerHTML = `
+        <div class="kr-settings-audio-label">
+          <strong>📱 全屏横屏锁定</strong>
+          <span>安卓浏览器可一键进入原生全屏横屏（iOS 已自动横屏适配）</span>
+        </div>
+      `;
+      const fsBtn = document.createElement('button');
+      fsBtn.type = 'button';
+      fsBtn.className = 'kr-btn kr-btn-wood';
+      fsBtn.textContent = document.fullscreenElement ? '⛶ 已全屏' : '⛶ 进入全屏横屏';
+      fsBtn.addEventListener('click', () => {
+        void requestNativeLandscapeFullscreen().then((ok) => {
+          fsBtn.textContent = ok ? '⛶ 已锁定全屏横屏' : '⛶ 当前浏览器仅支持自动横屏';
+        });
+      });
+      fsRow.appendChild(fsBtn);
+      inner.appendChild(fsRow);
+    }
+
     const doneRow = document.createElement('div');
     doneRow.className = 'kr-settings-footer';
     const doneBtn = document.createElement('button');
@@ -1244,12 +1271,28 @@ export class RunUIController {
     btnById: Map<string, HTMLButtonElement>
   ): void {
     const boardRect = board.getBoundingClientRect();
-    if (boardRect.width <= 0 || boardRect.height <= 0) return;
+    const rotated = isRotatedLandscape();
+    const boardW = rotated ? boardRect.height : boardRect.width;
+    const boardH = rotated ? boardRect.width : boardRect.height;
+    if (boardW <= 0 || boardH <= 0) return;
 
-    svg.setAttribute('viewBox', `0 0 ${boardRect.width} ${boardRect.height}`);
-    svg.setAttribute('width', String(boardRect.width));
-    svg.setAttribute('height', String(boardRect.height));
+    svg.setAttribute('viewBox', `0 0 ${boardW} ${boardH}`);
+    svg.setAttribute('width', String(boardW));
+    svg.setAttribute('height', String(boardH));
     svg.innerHTML = '';
+
+    const toBoardCenter = (r: DOMRect): { x: number; y: number } => {
+      if (rotated) {
+        return {
+          x: r.top + r.height / 2 - boardRect.top,
+          y: boardRect.right - (r.left + r.width / 2),
+        };
+      }
+      return {
+        x: r.left + r.width / 2 - boardRect.left,
+        y: r.top + r.height / 2 - boardRect.top,
+      };
+    };
 
     const svgNS = 'http://www.w3.org/2000/svg';
     const nodeMap = new Map<string, ExpeditionNode>(run.nodes.map((n) => [n.id, n]));
@@ -1257,18 +1300,18 @@ export class RunUIController {
     for (const fromNode of run.nodes) {
       const fromBtn = btnById.get(fromNode.id);
       if (!fromBtn) continue;
-      const fromRect = fromBtn.getBoundingClientRect();
-      const x1 = fromRect.left - boardRect.left + fromRect.width / 2;
-      const y1 = fromRect.top - boardRect.top + fromRect.height / 2;
+      const p1 = toBoardCenter(fromBtn.getBoundingClientRect());
+      const x1 = p1.x;
+      const y1 = p1.y;
 
       for (const nextId of fromNode.nextIds) {
         const toNode = nodeMap.get(nextId);
         const toBtn = btnById.get(nextId);
         if (!toNode || !toBtn) continue;
 
-        const toRect = toBtn.getBoundingClientRect();
-        const x2 = toRect.left - boardRect.left + toRect.width / 2;
-        const y2 = toRect.top - boardRect.top + toRect.height / 2;
+        const p2 = toBoardCenter(toBtn.getBoundingClientRect());
+        const x2 = p2.x;
+        const y2 = p2.y;
 
         const dy = y2 - y1;
         const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${(y1 + dy * 0.45).toFixed(1)}, ${x2.toFixed(1)} ${(y2 - dy * 0.45).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;

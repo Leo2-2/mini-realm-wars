@@ -165,9 +165,8 @@ export class GameRenderer {
     this.vfxRenderer.updateAmbient(engine.map.theme, dt, engine.paused, worldW, worldH);
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rect = canvas.getBoundingClientRect();
-    const cssW = Math.max(320, rect.width);
-    const cssH = Math.max(240, rect.height);
+    const cssW = Math.max(320, canvas.clientWidth);
+    const cssH = Math.max(240, canvas.clientHeight);
     const pxW = Math.round(cssW * dpr);
     const pxH = Math.round(cssH * dpr);
 

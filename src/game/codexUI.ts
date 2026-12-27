@@ -1,5 +1,6 @@
 import { ALL_ELITE_AFFIX_IDS, getEliteAffixDef, getEliteAffixIconUrl } from './affixes';
 import { sound } from './audio';
+import { isRotatedLandscape } from './viewport';
 import {
   AFFIX_LORE,
   BOSS_LORE_LIST,
@@ -1659,8 +1660,10 @@ export function createCodexBookModal(
   const onTouchEnd = (e: TouchEvent) => {
     if (!swipeActive || e.changedTouches.length === 0) return;
     swipeActive = false;
-    const dx = e.changedTouches[0].clientX - swipeStartX;
-    const dy = e.changedTouches[0].clientY - swipeStartY;
+    const rawDx = e.changedTouches[0].clientX - swipeStartX;
+    const rawDy = e.changedTouches[0].clientY - swipeStartY;
+    const dx = isRotatedLandscape() ? rawDy : rawDx;
+    const dy = isRotatedLandscape() ? -rawDx : rawDy;
     if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
       stepPage(dx < 0 ? 1 : -1);
     }

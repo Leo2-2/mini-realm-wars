@@ -47,6 +47,7 @@ import { RunUIController, TitleScreenView } from './game/runUI';
 import { getSpellDef, renderSpellIconHtml, SIGNATURE_SPELL_BY_FACTION } from './game/spells';
 import { sprites } from './game/sprites';
 import { DifficultyId, EliteAffixId, FactionId, NodeState, RelicId, UniversalSpellId } from './game/types';
+import { initMobileLandscapeManager } from './game/viewport';
 
 // DOM refs
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -112,7 +113,9 @@ let activeView: ActiveView = 'title';
 let resultShown = false;
 let toastTimer = 0;
 
-const gate = new GateTransitionController(document.body);
+initMobileLandscapeManager();
+const appRoot = document.getElementById('app') ?? document.body;
+const gate = new GateTransitionController(appRoot);
 const engine = new GameEngine(MAPS[0]);
 let aiCommanders: AiCommander[] = [];
 const renderer = new GameRenderer(canvas);

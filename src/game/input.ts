@@ -4,6 +4,7 @@ import { GameEngine } from './engine';
 import { sampleQuadCurve } from './maps';
 import { getSpellDef } from './spells';
 import { NodeState, SpellId, Vec2 } from './types';
+import { isRotatedLandscape } from './viewport';
 
 export interface DragVisualState {
   active: boolean;
@@ -123,8 +124,15 @@ export class InputController {
 
   public screenToWorld(clientX: number, clientY: number): Vec2 {
     const rect = this.canvas.getBoundingClientRect();
-    const sx = clientX - rect.left;
-    const sy = clientY - rect.top;
+    let sx: number;
+    let sy: number;
+    if (isRotatedLandscape()) {
+      sx = clientY - rect.top;
+      sy = rect.right - clientX;
+    } else {
+      sx = clientX - rect.left;
+      sy = clientY - rect.top;
+    }
     return {
       x: (sx - this.transform.offsetX) / this.transform.scale,
       y: (sy - this.transform.offsetY) / this.transform.scale,
