@@ -7353,23 +7353,654 @@ html.mobile-landscape-compact .shop-item-card {
   gap: 5px;
 }
 
-/* Codex Book in Compact Landscape — Restore full 2-page spread */
-html.mobile-landscape-compact .codex-book-shell {
-  width: 96%;
-  height: 95%;
+/* Codex Book on Phones / Rotated Mobile — compact full-viewport two-page spread */
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-backdrop {
+  padding: 4px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-book-shell {
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  max-height: none;
+  gap: 3px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-book-topbar {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-width: 2px;
+  border-radius: 10px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-book-heading {
+  flex: 1;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-book-heading h2 {
+  overflow: hidden;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-book-career-chips {
+  display: none;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-top-actions {
+  gap: 4px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-top-actions .secondary-btn {
+  min-height: 30px;
+  padding: 2px 8px;
+  border-width: 2px;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 var(--ink);
+  font-size: 11px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-ribbons {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 3px;
+  width: 100%;
+  margin-bottom: -1px;
+  padding: 2px 4px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-ribbons::-webkit-scrollbar {
+  display: none;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-ribbon-btn {
+  flex: 0 0 auto;
+  min-height: 27px;
+  gap: 3px;
+  padding: 2px 6px 4px;
+  border-width: 1.5px;
+  border-radius: 7px 7px 0 0;
+  transform: none;
+  font-size: 10px;
+  box-shadow: none;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-ribbon-btn small {
+  padding: 0 3px;
+  font-size: 8.5px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-ribbon-btn.active {
+  transform: none;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-leather-cover {
+  min-width: 0;
+  padding: 5px 7px;
+  border-width: 2px;
+  border-radius: 11px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-spread-base {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: hidden;
+  border-radius: 7px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-spine-crease {
+  display: block;
+  width: 18px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-paper-stack {
+  display: none !important;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page.page-left {
+  border-right: 1px solid rgba(110, 74, 34, 0.25);
+  border-bottom: none;
+  box-shadow: inset -16px 0 20px -14px rgba(72, 42, 16, 0.28);
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page.page-right {
+  border-left: 1px solid rgba(255, 248, 224, 0.65);
+  box-shadow: inset 16px 0 20px -14px rgba(72, 42, 16, 0.26);
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-turn-leaf {
+  width: 50%;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-turn-leaf.turn-next {
+  left: 50% !important;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-turn-leaf.turn-prev {
+  left: 0 !important;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page-inner {
+  padding: 4px 7px 3px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page-inner.side-left {
+  padding-right: 10px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page-inner.side-right {
+  padding-left: 10px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page-header {
+  gap: 4px;
+  min-width: 0;
+  margin-bottom: 4px;
+  padding-bottom: 3px;
+  border-bottom-width: 1px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page-chapter {
+  max-width: 46%;
+  overflow: hidden;
+  font-size: 9px;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page-title {
+  overflow: hidden;
+  font-size: 11.5px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page-content {
+  gap: 5px;
+  padding-right: 2px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page-footer {
+  gap: 4px;
+  margin-top: 2px;
+  padding-top: 2px;
+  font-size: 9px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page-ornament {
+  font-size: 8px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-corner-turn {
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-corner-turn:hover {
+  width: 36px;
+  height: 36px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-corner-turn span {
+  padding: 3px 6px;
+  font-size: 14px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .gallery-page-wrap {
+  height: auto;
+  min-height: 100%;
+  gap: 4px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .gallery-avatar-grid {
+  gap: 6px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .gallery-avatar-grid.cols-3 {
   gap: 5px;
 }
 
-html.mobile-landscape-compact .codex-book-topbar,
-html.mobile-landscape-compact .codex-book-nav {
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-avatar-tile {
+  min-height: 0;
+  gap: 3px;
+  padding: 4px 4px 5px;
+  border-width: 1.5px;
+  border-radius: 10px;
+  box-shadow: 0 2px 0 rgba(74, 42, 16, 0.35);
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .avatar-portrait-frame {
+  max-width: 96px;
+  border-width: 1.5px;
+  border-radius: 9px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-avatar-tile.tile-xl .avatar-portrait-frame {
+  max-width: 112px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-avatar-tile.tile-lg .avatar-portrait-frame {
+  max-width: 104px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-avatar-tile.tile-md .avatar-portrait-frame {
+  max-width: 82px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .avatar-tile-name {
+  font-size: 10.5px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-avatar-tile.tile-xl .avatar-tile-name {
+  font-size: 12.5px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .avatar-lock-pill {
+  top: 3px;
+  left: 3px;
+  padding: 2px 3px;
+  font-size: 9px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .avatar-corner-badge {
+  right: 3px;
+  bottom: 3px;
+  padding: 1px 4px;
+  font-size: 8px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .gallery-sub-hint {
+  padding: 4px 6px;
+  font-size: 9.5px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .gallery-boss-summary {
+  margin-top: 5px;
+  padding: 7px 8px;
+  border-width: 1.5px;
+  border-radius: 10px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .boss-summary-title {
+  margin-bottom: 3px;
+  font-size: 12px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .gallery-boss-summary p {
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-left-showcase {
+  height: auto;
+  min-height: 100%;
+  gap: 6px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-hero-frame {
+  flex: 0 0 126px;
+  min-height: 126px;
+  max-height: 150px;
+  padding: 6px 6px 26px;
+  border-width: 2px;
+  border-radius: 10px;
+  background-size: 100px 100px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-vfx-backdrop {
+  width: 110px;
+  height: 110px;
+  opacity: 0.25;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-giant-icon {
+  width: 84px;
+  height: 84px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-giant-icon.relic-img,
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-giant-icon.medal-img {
+  width: 90px;
+  height: 90px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-bottom-badge {
+  bottom: 4px;
+  padding: 2px 8px;
+  font-size: 9.5px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-top-crest {
+  top: 4px;
+  left: 4px;
+  width: 38px;
+  height: 38px;
+  border-width: 2px;
+  border-radius: 9px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-top-crest img {
+  width: 30px;
+  height: 30px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-bld-parade {
+  gap: 4px;
+  margin-top: 6px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-bld-parade img {
+  width: 44px;
+  height: 44px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-bld-parade .big img {
+  width: 54px;
+  height: 54px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-bld-parade span {
+  padding: 1px 4px;
+  font-size: 9px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-unit-strip {
+  bottom: 4px;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 9.5px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-unit-strip img {
+  width: 20px;
+  height: 20px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-unit-trio {
+  gap: 5px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-unit-trio .pose-card img {
+  width: 48px;
+  height: 48px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-unit-trio .pose-card.main img {
+  width: 70px;
+  height: 70px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .pose-card span {
+  padding: 1px 5px;
+  font-size: 9px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-bld-trio {
+  gap: 5px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-bld-col img {
+  width: 50px;
+  height: 50px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-bld-col.featured img {
+  width: 64px;
+  height: 64px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .hero-bld-col span {
+  padding: 1px 5px;
+  font-size: 9px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-hero-caption {
+  gap: 4px;
+  padding: 6px 8px;
+  border-width: 1.5px;
+  border-radius: 9px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-title-row {
+  gap: 4px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-title-row h3 {
+  font-size: 14.5px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-en {
+  font-size: 10px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-sub-pills {
+  gap: 4px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-pill {
+  padding: 1.5px 6px;
+  font-size: 9.5px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-quote {
+  margin-top: 0;
+  padding: 5px 7px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-crown-box {
+  gap: 4px;
+  padding: 6px;
+  border-radius: 9px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-crown-label {
+  font-size: 10px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .crown-pill.lg {
+  padding: 2px 6px;
+  font-size: 10px;
+}
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-right-article {
+  gap: 6px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-section {
+  gap: 4px;
+  padding: 7px 8px;
+  border-width: 1px;
+  border-radius: 9px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-section h4 {
+  font-size: 12.5px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-section p {
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-kv-grid {
+  gap: 4px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .kv-cell {
+  gap: 1px;
+  padding: 4px 6px;
+  border-radius: 7px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .kv-cell span {
+  font-size: 9px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .kv-cell strong {
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-bars {
+  gap: 4px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-bar-row {
+  grid-template-columns: 48px 1fr 48px;
+  gap: 4px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-bar-label,
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-bar-val {
+  font-size: 10px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-bar-track {
+  height: 7px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-stat-table {
+  font-size: 10px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-stat-table th,
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-stat-table td {
+  padding: 3px 4px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-reward-note {
+  padding: 5px 6px;
+  font-size: 10.5px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .book-boss-diorama {
+  height: 140px;
+  border-width: 2px;
+  border-radius: 10px;
+  background-size: 100px 100px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .boss-scenery {
+  width: 42px;
+  height: 42px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .boss-guard {
+  bottom: 28px;
+  width: 48px;
+  height: 48px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .boss-vfx-float {
+  width: 40px;
+  height: 40px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .boss-core-hero {
+  width: 92px;
+  height: 92px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .boss-unit-line {
+  bottom: 5px;
+  gap: 4px;
+  padding: 3px 8px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .boss-unit-line img {
+  width: 20px;
+  height: 20px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .boss-wax-seal {
+  top: 5px;
+  left: 5px;
+  padding: 3px 7px;
+  font-size: 9px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-book-nav {
   flex-direction: row;
-  padding: 5px 10px;
+  gap: 5px;
+  padding: 3px 6px;
+  border-width: 2px;
+  border-radius: 10px;
 }
 
-html.mobile-landscape-compact .codex-spread-base {
-  grid-template-columns: 1fr 1fr;
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-nav-btn {
+  min-width: 82px;
+  min-height: 30px;
+  padding: 3px 7px;
+  border-width: 2px;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 var(--ink);
+  font-size: 11px;
+  line-height: 1.15;
+  white-space: nowrap;
 }
 
-html.mobile-landscape-compact .codex-spine-crease {
-  display: block;
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-nav-center {
+  min-width: 0;
+  gap: 1px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-spread-indicator {
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-chapter-pill {
+  overflow: hidden;
+  max-width: 220px;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-inline-back-chip {
+  min-height: 0;
+  padding: 2px 7px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page-dots {
+  gap: 3px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  min-height: 0;
+  padding: 0;
+  border-width: 1px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-dot.active {
+  width: 16px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-nav-hint {
+  display: none;
 }
