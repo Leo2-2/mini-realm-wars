@@ -9,6 +9,7 @@ import {
   ParticleVfx,
   PendingSpellEffect,
   ProjectileState,
+  SpellId,
   TerrainTheme,
   Vec2,
   VoidRiftState,
@@ -140,21 +141,22 @@ type VfxSpriteKey =
   | 'thunder_burst'
   | 'rune_holy_heal';
 
-const ALL_VFX_SPRITE_KEYS: readonly VfxSpriteKey[] = [
-  'meteor_rock',
-  'crater_scorch',
-  'ice_cluster',
-  'thorns_barricade',
-  'rune_void_portal',
-  'rune_necro_circle',
-  'blast_cloud',
-  'void_rift_gate',
-  'harvest_emblem',
-  'thunder_strike',
-  'thunder_burst',
-  'rune_holy_heal',
-];
+const SPELL_VFX_KEYS: Partial<Record<SpellId, readonly VfxSpriteKey[]>> = {
+  meteor: ['meteor_rock', 'blast_cloud', 'crater_scorch'],
+  frost_nova: ['ice_cluster'],
+  thorns: ['thorns_barricade'],
+  void_teleport: ['rune_void_portal', 'void_rift_gate', 'blast_cloud'],
+  harvest_horn: ['harvest_emblem', 'blast_cloud'],
+  chain_lightning: ['thunder_strike', 'thunder_burst'],
+  holy_heal: ['rune_holy_heal'],
+  raise_dead: ['rune_necro_circle'],
+};
 
+const BOSS_VFX_KEYS: Readonly<Record<BossId, readonly VfxSpriteKey[]>> = {
+  frost_queen: ['ice_cluster'],
+  void_lord: ['rune_void_portal', 'void_rift_gate'],
+  obsidian_tyrant: ['meteor_rock', 'crater_scorch', 'blast_cloud'],
+};
 export type VfxDecalKind =
   | 'scorch'
   | 'frost_patch'
@@ -988,7 +990,7 @@ export class VfxSystem {
   // ===================== P2 Spell & Boss Mechanism Emitters =====================
 
   public emitMeteorImpact(x: number, y: number, radius: number, isBoss: boolean): void {
-    // Ground scorch crater decal with cooling magma cracks (hand-drawn crater_scorch.png)
+    // Ground scorch crater decal with cooling magma cracks (hand-drawn crater_scorch.webp)
     this.pushDecal({
       kind: 'scorch',
       x,
@@ -1400,7 +1402,7 @@ export class VfxSystem {
         branchPoints,
       });
 
-      // Hand-drawn comic radial thunder_burst.png popping at each struck enemy
+      // Hand-drawn comic radial thunder_burst.webp popping at each struck enemy
       const burstSize = (h === 0 ? 64 : 46) * scaleMult;
       this.push({
         kind: 'thunder_burst_sprite',
@@ -1464,7 +1466,7 @@ export class VfxSystem {
   }
 
   public emitVoidTeleport(srcX: number, srcY: number, dstX: number, dstY: number): void {
-    // Swirling ground rune_void_portal.png decals at both source & destination
+    // Swirling ground rune_void_portal.webp decals at both source & destination
     this.pushDecal({
       kind: 'void_portal',
       x: srcX,
@@ -1486,7 +1488,7 @@ export class VfxSystem {
       color: '#d978ff',
     });
 
-    // Standing vertical dimensional void_rift_gate.png tearing open at departure & arrival
+    // Standing vertical dimensional void_rift_gate.webp tearing open at departure & arrival
     this.push({
       kind: 'void_gate_sprite',
       layer: 'world',
@@ -2181,29 +2183,67 @@ export class VfxRenderer {
   private glowCache = new Map<string, HTMLCanvasElement>();
   private projectileTrails = new Map<number, Vec2[]>();
   private vfxSprites = new Map<VfxSpriteKey, HTMLImageElement>();
+  private vfxLoads = new Map<VfxSpriteKey, Promise<void>>();
 
   private activeThemeKey = '';
   private ambientParticles: AmbientParticle[] = [];
   private windRibbons: WindRibbon[] = [];
   private voidRifts: VoidMicroRift[] = [];
 
-  constructor() {
-    this.preloadVfxSprites();
+  /** Load a VFX texture on demand (or ahead of time through preloadForBattle). */
+  private ensureVfxSprite(key: VfxSpriteKey): HTMLImageElement {
+    const existing = this.vfxSprites.get(key);
+    if (existing) return existing;
+    if (typeof Image === 'undefined') {
+      const placeholder = {} as HTMLImageElement;
+      this.vfxSprites.set(key, placeholder);
+      return placeholder;
+    }
+    const img = new Image();
+    img.decoding = 'async';
+    this.vfxSprites.set(key, img);
+    let retried = false;
+    const url = `sprites/vfx/${key}.webp`;
+    const task = new Promise<void>((resolve) => {
+      img.onload = () => {
+        this.vfxLoads.delete(key);
+        resolve();
+      };
+      img.onerror = () => {
+        if (!retried) {
+          retried = true;
+          img.src = `${url}?retry=${Date.now()}`;
+          return;
+        }
+        console.warn(`[vfx] failed to load ${url}`);
+        this.vfxLoads.delete(key);
+        resolve();
+      };
+    });
+    this.vfxLoads.set(key, task);
+    img.src = url;
+    return img;
   }
 
-  /** Self-contained VFX texture loader (keeps sprites.ts untouched; safe in SSR/Node) */
-  private preloadVfxSprites(): void {
-    if (typeof Image === 'undefined') return;
-    for (const key of ALL_VFX_SPRITE_KEYS) {
-      const img = new Image();
-      img.src = `sprites/vfx/${key}.png`;
-      this.vfxSprites.set(key, img);
+  private loadVfxSprite(key: VfxSpriteKey): Promise<void> {
+    this.ensureVfxSprite(key);
+    return this.vfxLoads.get(key) ?? Promise.resolve();
+  }
+
+  public async preloadForBattle(spellIds: readonly SpellId[], bossId: BossId | null): Promise<void> {
+    const keys = new Set<VfxSpriteKey>();
+    for (const spellId of spellIds) {
+      for (const key of SPELL_VFX_KEYS[spellId] ?? []) keys.add(key);
     }
+    if (bossId) {
+      for (const key of BOSS_VFX_KEYS[bossId]) keys.add(key);
+    }
+    await Promise.all([...keys].map((key) => this.loadVfxSprite(key)));
   }
 
   private getVfxSprite(key: VfxSpriteKey): HTMLImageElement | null {
-    const img = this.vfxSprites.get(key);
-    if (!img || !img.complete || img.naturalWidth === 0) return null;
+    const img = this.ensureVfxSprite(key);
+    if (!img.complete || img.naturalWidth === 0) return null;
     return img;
   }
 
@@ -3538,7 +3578,7 @@ export class VfxRenderer {
     }
   }
 
-  /** Blazing falling meteor: hand-drawn meteor_rock.png + dynamic flame bloom & smoke trail */
+  /** Blazing falling meteor: hand-drawn meteor_rock.webp + dynamic flame bloom & smoke trail */
   private drawCometMeteor(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -3579,7 +3619,7 @@ export class VfxRenderer {
 
     if (meteorImg) {
       const velAng = Math.atan2(vy, vx);
-      // meteor_rock.png nose points down-left (+135 deg = 3π/4)
+      // meteor_rock.webp nose points down-left (+135 deg = 3π/4)
       const rot = velAng - (Math.PI * 3) / 4 + Math.sin(animTime * 28) * 0.04;
       const pulse = 1 + Math.sin(animTime * 24) * 0.045;
       const drawSize = radius * (isBoss ? 4.3 : 3.9) * pulse;
@@ -4400,7 +4440,7 @@ export class VfxRenderer {
         ctx.fill();
       }
     } else if (it.kind === 'void_gate_sprite') {
-      // Standing dimensional void_rift_gate.png tearing open horizontally then snapping shut
+      // Standing dimensional void_rift_gate.webp tearing open horizontally then snapping shut
       const openX =
         prog < 0.16
           ? 0.08 + 0.92 * (1 - Math.pow(1 - prog / 0.16, 2.2)) + Math.sin((prog / 0.16) * Math.PI) * 0.15
@@ -4428,7 +4468,7 @@ export class VfxRenderer {
         ctx.fill();
       }
     } else if (it.kind === 'emblem_pop') {
-      // Triumphant elastic pop-in golden harvest_emblem.png with sunbeam glow & gentle rock
+      // Triumphant elastic pop-in golden harvest_emblem.webp with sunbeam glow & gentle rock
       const bounce =
         prog < 0.18
           ? 0.22 + 0.78 * (1 - Math.pow(1 - prog / 0.18, 2.4)) + Math.sin((prog / 0.18) * Math.PI) * 0.18
@@ -4455,7 +4495,7 @@ export class VfxRenderer {
         ctx.fill();
       }
     } else if (it.kind === 'thunder_strike_sprite') {
-      // Dramatic vertical sky-splitting thunder_strike.png anchored at impact bottom
+      // Dramatic vertical sky-splitting thunder_strike.webp anchored at impact bottom
       const flicker = 0.72 + 0.28 * Math.sin(animTime * 85 + it.x);
       const scaleX = 0.55 + t * 0.72;
       const strikeImg = this.getVfxSprite('thunder_strike');
@@ -4480,7 +4520,7 @@ export class VfxRenderer {
         ctx.stroke();
       }
     } else if (it.kind === 'thunder_burst_sprite') {
-      // Comic radial thunder_burst.png popping crisply on each chain target
+      // Comic radial thunder_burst.webp popping crisply on each chain target
       const ease = 1 - Math.pow(1 - prog, 2.6);
       const curSize = it.size + ((it.endSize ?? it.size * 2.4) - it.size) * ease;
       const flicker = 0.78 + 0.22 * Math.sin(animTime * 75 + it.y);

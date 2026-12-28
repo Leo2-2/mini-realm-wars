@@ -45,7 +45,6 @@ import { EXPEDITION_MAX_ACTS, EXPEDITION_MAX_DEPTH } from './game/runData';
 import { RunState } from './game/runTypes';
 import { RunUIController, TitleScreenView } from './game/runUI';
 import { getSpellDef, renderSpellIconHtml, SIGNATURE_SPELL_BY_FACTION } from './game/spells';
-import { sprites } from './game/sprites';
 import { DifficultyId, EliteAffixId, FactionId, NodeState, RelicId, UniversalSpellId } from './game/types';
 import { initMobileLandscapeManager } from './game/viewport';
 
@@ -522,7 +521,7 @@ function showRunView(feedbackMsg?: string): void {
   runUI.show();
 }
 
-function startBattleForCurrentNode(): void {
+async function startBattleForCurrentNode(): Promise<void> {
   if (!activeRun || !activeRun.currentNodeId) {
     showRunView();
     return;
@@ -538,6 +537,8 @@ function startBattleForCurrentNode(): void {
   const bp = MAPS.find((m) => m.id === battleCfg.mapId) ?? MAPS[0];
 
   engine.reset(bp, battleCfg);
+  // Hold the castle gate closed until this map's sprites and selected spell VFX are warm.
+  await renderer.preloadForBattle(engine);
   input.setEngine(engine);
   input.setArmedSpell(null);
   input.inspectedNodeId = null;
@@ -706,10 +707,9 @@ const runUI = new RunUIController(runShell, {
     selectedFaction = activeRun.faction ?? 'human';
     gate.run(() => {
       if (activeRun && activeRun.phase === 'battle') {
-        startBattleForCurrentNode();
-      } else {
-        showRunView();
+        return startBattleForCurrentNode();
       }
+      showRunView();
     });
   },
   onDeleteSaveSlot: (slot: SaveSlotIndex) => {
@@ -739,10 +739,9 @@ const runUI = new RunUIController(runShell, {
     activeRun = enterNode(activeRun, nodeId, runUI.devUnlockAllNodes);
     gate.run(() => {
       if (activeRun && activeRun.phase === 'battle') {
-        startBattleForCurrentNode();
-      } else {
-        showRunView();
+        return startBattleForCurrentNode();
       }
+      showRunView();
     });
   },
   onClaimReward: (rewardId) => {
@@ -840,8 +839,8 @@ btnPauseSurrender.addEventListener('click', () => {
   if (activeRun.hearts > 0) {
     const heartsLeft = activeRun.hearts;
     const maxHearts = activeRun.maxHearts;
-    gate.run(() => {
-      startBattleForCurrentNode();
+    gate.run(async () => {
+      await startBattleForCurrentNode();
       showToast(
         `已投降撤退，扣除 1 颗远征之心（剩余 ♥ ${heartsLeft}/${maxHearts}），重新布阵！`
       );
@@ -888,9 +887,7 @@ btnMute.addEventListener('click', () => {
 
 btnResultRetry.addEventListener('click', () => {
   resultModal.classList.add('hidden');
-  gate.run(() => {
-    startBattleForCurrentNode();
-  });
+  gate.run(() => startBattleForCurrentNode());
 });
 
 btnResultMenu.addEventListener('click', () => {
@@ -1160,18 +1157,15 @@ if (import.meta.env.DEV) {
           activeRun = expMod.devJumpToNodeType(run, targetAct, type);
           gate.run(() => {
             if (activeRun && activeRun.phase === 'battle') {
-              startBattleForCurrentNode();
-            } else {
-              showRunView();
+              return startBattleForCurrentNode();
             }
+            showRunView();
           });
         },
         onStartCustomBattle: (mapId, affixes) => {
           const run = ensureDevRun();
           activeRun = expMod.devStartCustomBattle(run, mapId, affixes);
-          gate.run(() => {
-            startBattleForCurrentNode();
-          });
+          gate.run(() => startBattleForCurrentNode());
         },
         onForceBattleResult: (outcome) => {
           if (activeView !== 'battle') {
@@ -1242,7 +1236,7 @@ if (import.meta.env.DEV) {
             }
           });
           if (activeView === 'battle') {
-            startBattleForCurrentNode();
+            void startBattleForCurrentNode();
           } else if (activeView === 'run') {
             showRunView();
           }
@@ -1269,7 +1263,7 @@ if (import.meta.env.DEV) {
             d.spellLevels[spellId] = prevLv;
           });
           if (activeView === 'battle') {
-            startBattleForCurrentNode();
+            void startBattleForCurrentNode();
           } else if (activeView === 'run') {
             showRunView();
           }
@@ -1278,7 +1272,7 @@ if (import.meta.env.DEV) {
           const run = ensureDevRun();
           activeRun = expMod.devGrantRelic(run, relicId);
           if (activeView === 'battle') {
-            startBattleForCurrentNode();
+            void startBattleForCurrentNode();
           } else if (activeView === 'run') {
             showRunView();
           }
@@ -1289,7 +1283,7 @@ if (import.meta.env.DEV) {
             d.relics = [];
           });
           if (activeView === 'battle') {
-            startBattleForCurrentNode();
+            void startBattleForCurrentNode();
           } else if (activeView === 'run') {
             showRunView();
           }
@@ -1312,9 +1306,8 @@ if (import.meta.env.DEV) {
   }
 }
 
-// Bootstrap
+// Bootstrap: the title screen and render loop start immediately; battle assets are warmed per map.
 showTitleView();
-syncSpellsDock();
-sprites.loadAll().then(() => {
-  requestAnimationFrame(tick);
-});
+// syncSpellsDock() is deferred until a battle starts.
+lastFrame = performance.now();
+requestAnimationFrame(tick);

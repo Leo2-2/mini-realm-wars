@@ -61,7 +61,7 @@ export function isValidEliteAffixId(v: unknown): v is EliteAffixId {
 }
 
 export function getEliteAffixIconUrl(id: EliteAffixId): string {
-  return `sprites/affixes/${id}.png`;
+  return `sprites/affixes/${id}.webp`;
 }
 
 export function renderEliteAffixIconHtml(id: EliteAffixId, size = 18, extraClass = ''): string {

@@ -83,7 +83,7 @@ export const MEDAL_DEFINITIONS: readonly MedalDefinition[] = [
 ];
 
 export function getMedalIconUrl(id: MedalId): string {
-  return `sprites/ui/medal_${id}.png`;
+  return `sprites/ui/medal_${id}.webp`;
 }
 
 export function renderMedalIconHtml(id: MedalId, size = 26, extraClass = ''): string {

@@ -154,6 +154,17 @@ export class GameRenderer {
     this.ctx = ctx;
   }
 
+  /** Warm only the current battle's map sprites and selected spell VFX. */
+  public async preloadForBattle(engine: GameEngine): Promise<void> {
+    await Promise.all([
+      sprites.preloadForBattle(engine),
+      this.vfxRenderer.preloadForBattle(
+        engine.spells.map((spell) => spell.id),
+        engine.bossId
+      ),
+    ]);
+  }
+
   public render(
     canvas: HTMLCanvasElement,
     engine: GameEngine,
@@ -1428,7 +1439,7 @@ export class GameRenderer {
       this.vfxRenderer.drawTailwindRoad(ctx, a, edge, b, this.animTime);
     }
 
-    // 2. Thorns briar barricades at road midpoints (hand-drawn thorns_barricade.png)
+    // 2. Thorns briar barricades at road midpoints (hand-drawn thorns_barricade.webp)
     for (const rh of engine.roadHazards) {
       const edge = engine.edgeMap.get(rh.edgeId);
       if (!edge) continue;

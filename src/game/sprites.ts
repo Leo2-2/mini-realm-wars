@@ -1,6 +1,4 @@
-import { ALL_ELITE_AFFIX_IDS } from './affixes';
-import { RELIC_LIST } from './relics';
-import { ALL_SPELL_IDS } from './spells';
+import type { GameEngine } from './engine';
 import {
   AltarBuffType,
   BossId,
@@ -38,165 +36,152 @@ const BOSS_SCENERY: ReadonlySet<SceneryKind> = new Set([
   'fence',
 ]);
 
+function spriteUrl(pathWithoutExt: string): string {
+  return `sprites/${pathWithoutExt}.webp`;
+}
 class SpriteStore {
   private images = new Map<string, HTMLImageElement>();
+  private pending = new Map<string, Promise<void>>();
   public ready = false;
-  /** Incremented whenever asset loading completes so offscreen terrain caches can re-bake */
+  /** Incremented after a battle asset batch completes so offscreen terrain caches can re-bake */
   public version = 0;
 
   private loadOne(key: string, url: string): Promise<void> {
-    return new Promise((resolve) => {
+    const existing = this.images.get(key);
+    if (existing?.complete && existing.naturalWidth > 0) return Promise.resolve();
+    const inflight = this.pending.get(key);
+    if (inflight) return inflight;
+
+    const task = new Promise<void>((resolve) => {
+      let retried = false;
       const img = new Image();
-      img.onload = () => {
-        this.images.set(key, img);
+      img.decoding = 'async';
+      const finish = () => {
+        this.pending.delete(key);
         resolve();
       };
-      img.onerror = () => resolve();
+      img.onload = () => {
+        if (img.naturalWidth > 0) this.images.set(key, img);
+        finish();
+      };
+      img.onerror = () => {
+        if (!retried) {
+          retried = true;
+          img.src = `${url}?retry=${Date.now()}`;
+          return;
+        }
+        console.warn(`[sprites] failed to load ${url}`);
+        finish();
+      };
       img.src = url;
     });
+    this.pending.set(key, task);
+    return task;
   }
 
-  public async loadAll(): Promise<void> {
-    const tasks: Promise<void>[] = [];
-    const teams: TeamId[] = ['player', 'enemy1', 'enemy2', 'neutral'];
+  /**
+   * Load only the assets required by the current battle configuration.
+   * Hero/title assets are handled by the browser, and HTML UI icons load when rendered.
+   */
+  public async preloadForBattle(engine: GameEngine): Promise<void> {
+    const requests = new Map<string, string>();
+    const add = (key: string, pathWithoutExt: string) => {
+      if (!requests.has(key)) requests.set(key, spriteUrl(pathWithoutExt));
+    };
 
-    const levels: readonly (1 | 2 | 3)[] = [1, 2, 3];
-
-    for (const t of teams) {
-      tasks.push(this.loadOne(`b_camp_${t}`, `sprites/buildings/camp_${t}.png`));
-      tasks.push(this.loadOne(`b_fortress_${t}`, `sprites/buildings/fortress_${t}.png`));
-      for (const lv of levels) {
-        tasks.push(this.loadOne(`b_camp_${t}_lv${lv}`, `sprites/buildings/camp_${t}_lv${lv}.png`));
-        tasks.push(
-          this.loadOne(`b_fortress_${t}_lv${lv}`, `sprites/buildings/fortress_${t}_lv${lv}.png`)
-        );
-      }
-    }
-    for (const fac of ['elf', 'orc', 'undead'] as const) {
-      tasks.push(this.loadOne(`b_camp_fac_${fac}`, `sprites/buildings/camp_${fac}.png`));
-      tasks.push(this.loadOne(`b_fortress_fac_${fac}`, `sprites/buildings/fortress_${fac}.png`));
-      for (const lv of levels) {
-        tasks.push(
-          this.loadOne(`b_camp_fac_${fac}_lv${lv}`, `sprites/buildings/camp_${fac}_lv${lv}.png`)
-        );
-        tasks.push(
-          this.loadOne(
-            `b_fortress_fac_${fac}_lv${lv}`,
-            `sprites/buildings/fortress_${fac}_lv${lv}.png`
-          )
-        );
-      }
-    }
-    tasks.push(this.loadOne('b_tower_base', 'sprites/buildings/tower_base.png'));
-    tasks.push(this.loadOne('b_spire_base', 'sprites/buildings/spire_base.png'));
-    for (const lv of levels) {
-      tasks.push(this.loadOne(`b_tower_base_lv${lv}`, `sprites/buildings/tower_base_lv${lv}.png`));
-      tasks.push(this.loadOne(`b_spire_base_lv${lv}`, `sprites/buildings/spire_base_lv${lv}.png`));
-    }
-    tasks.push(this.loadOne('b_altar_base', 'sprites/buildings/altar_base.png'));
-    for (const buff of ['attack', 'speed', 'production'] as const) {
-      tasks.push(this.loadOne(`b_altar_${buff}`, `sprites/buildings/altar_${buff}.png`));
-    }
-    tasks.push(this.loadOne('b_boss_obsidian', 'sprites/buildings/boss_obsidian.png'));
-    tasks.push(this.loadOne('b_boss_frost', 'sprites/buildings/boss_frost.png'));
-    tasks.push(this.loadOne('b_boss_void', 'sprites/buildings/boss_void.png'));
-
-    const bossKeys: readonly BossAssetKey[] = ['boss_frost', 'boss_void', 'boss_obsidian'];
-    for (const bk of bossKeys) {
-      for (const btype of ['camp', 'fortress', 'tower', 'spire'] as const) {
-        tasks.push(this.loadOne(`b_${btype}_${bk}`, `sprites/buildings/${btype}_${bk}.png`));
-      }
-      for (let i = 0; i < 3; i++) {
-        tasks.push(this.loadOne(`u_${bk}_${i}`, `sprites/units/${bk}_${i}.png`));
-      }
+    const theme = engine.map.theme;
+    add(`t_grass_${theme}`, `terrain/grass_${theme}`);
+    if (theme !== 'meadow') {
+      // Keep a lightweight fallback if a theme tile fails or arrives late.
+      add('t_grass_meadow', 'terrain/grass_meadow');
     }
 
-    const factions: UnitFactionKey[] = ['human', 'elf', 'orc', 'undead'];
-    for (const fac of factions) {
-      for (let i = 0; i < 3; i++) {
-        tasks.push(this.loadOne(`u_${fac}_${i}`, `sprites/units/${fac}_${i}.png`));
-      }
+    const sceneryKinds = new Set<SceneryKind>();
+    for (const prop of engine.scenery) sceneryKinds.add(prop.kind);
+    for (const kind of sceneryKinds) {
+      const themed = THEMED_SCENERY.has(kind) || BOSS_SCENERY.has(kind);
+      const assetTheme: TerrainTheme = themed ? theme : 'meadow';
+      const file = assetTheme === 'meadow' ? kind : `${kind}_${assetTheme}`;
+      add(`s_${kind}_${assetTheme}`, `scenery/${file}`);
     }
 
-    // Seamless hand-drawn terrain tiles for all normal & Boss themes
-    const themes: TerrainTheme[] = [
-      'meadow',
-      'autumn',
-      'highland',
-      'boss_frost',
-      'boss_void',
-      'boss_obsidian',
-    ];
-    for (const th of themes) {
-      tasks.push(this.loadOne(`t_grass_${th}`, `sprites/terrain/grass_${th}.png`));
+    const presentTypes = new Set<NodeType>();
+    for (const node of engine.nodes) presentTypes.add(node.type);
+
+    const activeTeams: Array<'player' | 'enemy1' | 'enemy2'> = ['player'];
+    for (const enemy of engine.map.enemies) activeTeams.push(enemy.team);
+
+    const bossAssetKey = getBossAssetKey(engine.bossId);
+    const activeFactions = new Set<FactionId>();
+    for (const team of activeTeams) {
+      const faction = engine.getTeamFaction(team);
+      if (faction) activeFactions.add(faction);
     }
 
-    // Matching hand-drawn scenery props
-    const allScenery: SceneryKind[] = [
-      'tree_oak',
-      'tree_cluster',
-      'pine',
-      'bush',
-      'rock_large',
-      'rock_pair',
-      'fence',
-      'flowers',
-    ];
-    for (const kind of allScenery) {
-      tasks.push(this.loadOne(`s_${kind}_meadow`, `sprites/scenery/${kind}.png`));
-      if (THEMED_SCENERY.has(kind)) {
-        tasks.push(this.loadOne(`s_${kind}_autumn`, `sprites/scenery/${kind}_autumn.png`));
-        tasks.push(this.loadOne(`s_${kind}_highland`, `sprites/scenery/${kind}_highland.png`));
-        for (const bk of bossKeys) {
-          tasks.push(this.loadOne(`s_${kind}_${bk}`, `sprites/scenery/${kind}_${bk}.png`));
+    for (const type of ['camp', 'fortress'] as const) {
+      if (!presentTypes.has(type)) continue;
+      for (const faction of activeFactions) {
+        const keyPart = faction === 'human' ? 'player' : `fac_${faction}`;
+        const filePart = faction === 'human' ? 'player' : faction;
+        for (const lv of [1, 2, 3] as const) {
+          add(`b_${type}_${keyPart}_lv${lv}`, `buildings/${type}_${filePart}_lv${lv}`);
         }
-      } else if (BOSS_SCENERY.has(kind)) {
-        for (const bk of bossKeys) {
-          tasks.push(this.loadOne(`s_${kind}_${bk}`, `sprites/scenery/${kind}_${bk}.png`));
+      }
+      for (const lv of [1, 2, 3] as const) {
+        add(`b_${type}_neutral_lv${lv}`, `buildings/${type}_neutral_lv${lv}`);
+      }
+      if (bossAssetKey) {
+        add(`b_${type}_${bossAssetKey}`, `buildings/${type}_${bossAssetKey}`);
+      }
+    }
+
+    for (const type of ['tower', 'spire'] as const) {
+      if (!presentTypes.has(type)) continue;
+      for (const lv of [1, 2, 3] as const) {
+        add(`b_${type}_base_lv${lv}`, `buildings/${type}_base_lv${lv}`);
+      }
+      if (bossAssetKey) {
+        add(`b_${type}_${bossAssetKey}`, `buildings/${type}_${bossAssetKey}`);
+      }
+    }
+
+    if (presentTypes.has('altar')) {
+      add('b_altar_base', 'buildings/altar_base');
+      for (const node of engine.nodes) {
+        if (node.type === 'altar' && node.altarBuff) {
+          add(`b_altar_${node.altarBuff}`, `buildings/altar_${node.altarBuff}`);
         }
       }
     }
 
-    // Hand-drawn 2D spell icons, relic icons, faction emblems, elite affixes, UI icons & act map backgrounds
-    for (const spId of ALL_SPELL_IDS) {
-      tasks.push(this.loadOne(`sp_${spId}`, `sprites/spells/${spId}.png`));
-    }
-    for (const rel of RELIC_LIST) {
-      tasks.push(this.loadOne(`rel_${rel.id}`, `sprites/relics/${rel.id}.png`));
-    }
-    for (const fac of factions) {
-      tasks.push(this.loadOne(`fac_${fac}`, `sprites/factions/${fac}.png`));
-    }
-    for (const af of ALL_ELITE_AFFIX_IDS) {
-      tasks.push(this.loadOne(`aff_${af}`, `sprites/affixes/${af}.png`));
-    }
-    for (const nt of ['battle', 'elite', 'event', 'camp', 'shop', 'boss'] as const) {
-      tasks.push(this.loadOne(`ui_node_${nt}`, `sprites/ui/node_${nt}.png`));
-    }
-    for (const cr of ['casual', 'standard', 'hard', 'master'] as const) {
-      tasks.push(this.loadOne(`ui_crown_${cr}`, `sprites/ui/crown_${cr}.png`));
-    }
-    for (const md of [
-      'blitzkrieg',
-      'total_domination',
-      'iron_intercept',
-      'flawless_run',
-      'master_strategist',
-      'four_kings',
-      'boss_slayer',
-      'relic_collector',
-    ] as const) {
-      tasks.push(this.loadOne(`ui_medal_${md}`, `sprites/ui/medal_${md}.png`));
-    }
-    for (const act of [1, 2, 3] as const) {
-      tasks.push(this.loadOne(`ui_map_act${act}`, `sprites/ui/map_act${act}.jpg`));
+    if (bossAssetKey) {
+      add(`b_${bossAssetKey}`, `buildings/${bossAssetKey}`);
     }
 
-    await Promise.all(tasks);
+    const addUnitPack = (faction: UnitFactionKey) => {
+      for (let frame = 0; frame < 3; frame++) {
+        add(`u_${faction}_${frame}`, `units/${faction}_${frame}`);
+      }
+    };
+
+    addUnitPack(engine.playerFaction);
+    for (const enemy of engine.map.enemies) {
+      if (engine.bossId && enemy.team === 'enemy1' && bossAssetKey) {
+        for (let frame = 0; frame < 3; frame++) {
+          add(`u_${bossAssetKey}_${frame}`, `units/${bossAssetKey}_${frame}`);
+        }
+        // Matches getUnitSpriteFactionForTeam fallback when a boss sprite is unavailable.
+        addUnitPack(engine.playerFaction === 'orc' ? 'human' : 'orc');
+      } else {
+        const faction = engine.getTeamFaction(enemy.team);
+        if (faction) addUnitPack(faction);
+      }
+    }
+
+    await Promise.all([...requests].map(([key, url]) => this.loadOne(key, url)));
     this.ready = true;
     this.version += 1;
   }
-
   public getBuilding(
     type: NodeType,
     team: TeamId,
