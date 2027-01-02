@@ -1,12 +1,25 @@
 {
-  "name": "mini-realm-wars",
+  "name": "mini-realm-wars-monorepo",
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "sync:assets": "node scripts/sync-assets.mjs",
+    "dev:pc": "npm --workspace=@mini-realm-wars/pc run dev",
+    "dev:mobile": "npm --workspace=@mini-realm-wars/mobile run dev",
+    "typecheck:core": "tsc -p packages/core/tsconfig.json --noEmit",
+    "typecheck:pc": "npm --workspace=@mini-realm-wars/pc run typecheck",
+    "typecheck:mobile": "npm --workspace=@mini-realm-wars/mobile run typecheck",
+    "typecheck:all": "npm run typecheck:core && npm run typecheck:pc && npm run typecheck:mobile",
+    "build:pc": "npm --workspace=@mini-realm-wars/pc run build",
+    "build:mobile": "npm --workspace=@mini-realm-wars/mobile run build",
+    "build:all": "node scripts/build-all.mjs",
+    "build": "npm run typecheck:all && npm run build:all",
+    "test:all": "node scripts/run-tests.mjs"
   },
   "devDependencies": {
     "typescript": "^5.7.2",

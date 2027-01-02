@@ -1,7 +1,10 @@
 node_modules/
 dist/
+apps/*/dist/
+apps/*/public/sprites/
+apps/*/public/audio/
 .vite/
-assets/
+/assets/
 src/game/devUI.ts
 *.log
 .DS_Store

@@ -1,0 +1,2682 @@
+@import '@mini-realm-wars/core/styles/shared.css';
+
+/* =========================================================
+   Mobile Touch Ergonomics, Safe-Area Insets & Feedback
+   ========================================================= */
+
+#game-canvas {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+button,
+.hud-btn,
+.spell-btn,
+.kr-btn,
+.kr-stone-menu-btn,
+.kr-faction-card,
+.kr-diff-card,
+.kr-spell-tablet,
+.codex-nav-btn,
+.codex-ribbon-btn,
+.codex-avatar-tile,
+.primary-btn,
+.secondary-btn,
+.danger-btn,
+.map-node-btn,
+.reward-card,
+.camp-card,
+.shop-item-card,
+.event-choice-btn {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Eliminate sticky :hover highlights on touch screens while preserving crisp :active press feedback */
+@media (hover: none), (pointer: coarse) {
+  .hud-btn:hover,
+  .spell-btn:hover,
+  .kr-btn:hover:not(:disabled),
+  .kr-stone-menu-btn:hover,
+  .kr-faction-card:hover:not(:disabled),
+  .kr-diff-card:hover,
+  .kr-spell-tablet:hover,
+  .kr-save-slot-card:hover,
+  .kr-war-cta:hover,
+  .codex-avatar-tile:hover,
+  .codex-ribbon-btn:hover,
+  .codex-nav-btn:hover {
+    transform: none;
+    filter: none;
+  }
+
+  .hud-btn:active,
+  .spell-btn:active,
+  .kr-btn:active:not(:disabled),
+  .kr-stone-menu-btn:active,
+  .kr-faction-card:active:not(:disabled),
+  .kr-diff-card:active,
+  .kr-spell-tablet:active,
+  .kr-save-slot-card:active,
+  .kr-war-cta:active,
+  .codex-avatar-tile:active,
+  .codex-nav-btn:active {
+    transform: scale(0.97);
+    filter: brightness(0.94);
+  }
+}
+
+/* =========================================================
+   Mobile Auto-Landscape Rotation & Safe-Area Support
+   ========================================================= */
+
+html.mobile-landscape-rotated,
+html.mobile-landscape-rotated body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+
+/* Rotate #app 90deg clockwise into a full-screen landscape viewport when held upright. */
+html.mobile-landscape-rotated #app {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: var(--app-rot-w, 100dvh);
+  height: var(--app-rot-h, 100dvw);
+  transform-origin: top left;
+  transform: rotate(90deg) translateY(-100%);
+  overflow: hidden;
+}
+
+html.mobile-landscape-rotated .modal-card {
+  max-height: 92%;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.mobile-landscape-rotated .run-center-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.mobile-landscape-rotated .modal-backdrop {
+  padding-top: max(6px, env(safe-area-inset-right, 0px));
+}
+
+html.mobile-landscape-compact:not(.mobile-landscape-rotated) .modal-backdrop {
+  padding-top: max(6px, env(safe-area-inset-top, 0px));
+}
+
+/* Notch & home-bar safe-area insets for native landscape (not CSS-rotated) */
+html.mobile-landscape-compact:not(.mobile-landscape-rotated) #top-bar {
+  padding-left: max(7px, env(safe-area-inset-left, 0px));
+  padding-right: max(7px, env(safe-area-inset-right, 0px));
+  padding-top: max(2px, env(safe-area-inset-top, 0px));
+}
+
+html.mobile-landscape-compact:not(.mobile-landscape-rotated) #bottom-bar {
+  padding-right: max(4px, env(safe-area-inset-right, 0px));
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+}
+
+html.mobile-landscape-compact:not(.mobile-landscape-rotated) .run-topbar {
+  padding-left: max(8px, env(safe-area-inset-left, 0px));
+  padding-right: max(8px, env(safe-area-inset-right, 0px));
+  padding-top: max(2px, env(safe-area-inset-top, 0px));
+}
+
+html.mobile-landscape-compact:not(.mobile-landscape-rotated) .run-center-scroll,
+html.mobile-landscape-compact:not(.mobile-landscape-rotated) .kr-home-stage,
+html.mobile-landscape-compact:not(.mobile-landscape-rotated) .kr-saves-stage,
+html.mobile-landscape-compact:not(.mobile-landscape-rotated) .kr-title-stage,
+html.mobile-landscape-compact:not(.mobile-landscape-rotated) .kr-starter-stage,
+html.mobile-landscape-compact:not(.mobile-landscape-rotated) .modal-backdrop {
+  padding-left: max(10px, env(safe-area-inset-left, 0px));
+  padding-right: max(10px, env(safe-area-inset-right, 0px));
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+}
+
+html.mobile-landscape-compact:not(.mobile-landscape-rotated) .codex-backdrop {
+  padding: max(4px, env(safe-area-inset-top, 0px))
+    max(4px, env(safe-area-inset-right, 0px))
+    max(4px, env(safe-area-inset-bottom, 0px))
+    max(4px, env(safe-area-inset-left, 0px));
+}
+
+/* Safe-area insets mapped to physical screen edges when rotated 90deg clockwise:
+   physical right -> logical top, physical bottom -> logical right,
+   physical left -> logical bottom, physical top -> logical left */
+html.mobile-landscape-rotated #top-bar,
+html.mobile-landscape-rotated .run-topbar {
+  padding-top: max(2px, env(safe-area-inset-right, 0px));
+  padding-left: max(8px, env(safe-area-inset-top, 0px));
+  padding-right: max(8px, env(safe-area-inset-bottom, 0px));
+}
+
+html.mobile-landscape-rotated #bottom-bar {
+  padding-right: max(4px, env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(6px, env(safe-area-inset-left, 0px));
+}
+
+html.mobile-landscape-rotated .run-center-scroll,
+html.mobile-landscape-rotated .kr-home-stage,
+html.mobile-landscape-rotated .kr-saves-stage,
+html.mobile-landscape-rotated .kr-title-stage,
+html.mobile-landscape-rotated .kr-starter-stage,
+html.mobile-landscape-rotated .modal-backdrop {
+  padding-left: max(10px, env(safe-area-inset-top, 0px));
+  padding-right: max(10px, env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(8px, env(safe-area-inset-left, 0px));
+}
+
+html.mobile-landscape-rotated .codex-backdrop {
+  padding: max(4px, env(safe-area-inset-right, 0px))
+    max(4px, env(safe-area-inset-bottom, 0px))
+    max(4px, env(safe-area-inset-left, 0px))
+    max(4px, env(safe-area-inset-top, 0px));
+}
+
+/* =========================================================
+   Compact Phone Landscape Proportions (logicalHeight <= 540)
+   Moves 2-slot spells to right-side Kingdom Rush thumb rail
+   ========================================================= */
+
+html.mobile-landscape-compact #app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 74px;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+html.mobile-landscape-compact #top-bar {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  flex-wrap: nowrap !important;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  gap: 5px;
+  min-height: 29px;
+  border-bottom-width: 2px;
+}
+
+html.mobile-landscape-compact .top-left {
+  flex-wrap: nowrap !important;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+html.mobile-landscape-compact .top-left::-webkit-scrollbar {
+  display: none;
+}
+
+html.mobile-landscape-compact .top-right {
+  flex-wrap: nowrap !important;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+html.mobile-landscape-compact .brand-badge,
+html.mobile-landscape-compact .brand-sub,
+html.mobile-landscape-compact #map-label {
+  display: none !important;
+}
+
+html.mobile-landscape-compact .stat-pill {
+  padding: 1px 6px;
+  font-size: 10.5px;
+  gap: 3px;
+  border-width: 1.5px;
+}
+
+html.mobile-landscape-compact .hud-btn {
+  min-height: 23px;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  border-width: 1.5px;
+  border-radius: 7px;
+  box-shadow: 0 1px 0 #1f140d;
+}
+
+html.mobile-landscape-compact #stage-wrap {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+}
+
+html.mobile-landscape-compact #bottom-bar {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 4px;
+  gap: 8px;
+  border-top: none;
+  border-left: 3px solid #221710;
+  background: linear-gradient(180deg, #4b382a 0%, #312319 100%);
+}
+
+html.mobile-landscape-compact .hint-strip {
+  display: none !important;
+}
+
+html.mobile-landscape-compact .spells-dock {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  gap: 10px;
+}
+
+html.mobile-landscape-compact .spell-btn {
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  min-width: 0;
+  max-width: 64px;
+  min-height: 76px;
+  padding: 6px 3px 5px;
+  gap: 4px;
+  border-width: 2.5px;
+  border-radius: 12px;
+  text-align: center;
+}
+
+html.mobile-landscape-compact .spell-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+}
+
+html.mobile-landscape-compact .spell-meta {
+  align-items: center;
+  width: 100%;
+}
+
+html.mobile-landscape-compact .spell-name {
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  font-size: 10px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+html.mobile-landscape-compact .spell-lv-badge {
+  font-size: 8.5px;
+  padding: 0 4px;
+}
+
+html.mobile-landscape-compact .spell-sub {
+  display: none !important;
+}
+
+html.mobile-landscape-compact .spell-cd-text {
+  right: auto;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 16px;
+}
+
+html.mobile-landscape-compact .boss-hud-banner {
+  top: 3px;
+  padding: 2px 9px;
+  font-size: 10px;
+}
+
+html.mobile-landscape-compact .battle-relics-bar {
+  top: 3px;
+  left: 5px;
+  gap: 3px;
+}
+
+html.mobile-landscape-compact #toast {
+  top: 6px;
+  gap: 4px;
+  padding: 3px 10px;
+  font-size: 11px;
+}
+
+html.mobile-landscape-compact .toast-icon {
+  width: 13px;
+  height: 13px;
+}
+
+html.mobile-landscape-compact .hud-icon-btn {
+  min-width: 26px;
+  padding: 1px 5px;
+}
+
+html.mobile-landscape-compact .hud-btn .ui-sprite-icon,
+html.mobile-landscape-compact .stat-pill .ui-sprite-icon {
+  width: 12px;
+  height: 12px;
+}
+
+html.mobile-landscape-compact .kr-royal-crest .ui-sprite-icon {
+  width: 16px;
+  height: 16px;
+}
+
+html.mobile-landscape-compact .phase-icon .ui-sprite-icon {
+  width: 20px;
+  height: 20px;
+}
+
+html.mobile-landscape-compact .kr-stone-close-tab .ui-sprite-icon {
+  width: 16px;
+  height: 16px;
+}
+
+html.mobile-landscape-compact .avatar-lock-pill .ui-sprite-icon {
+  width: 10px;
+  height: 10px;
+}
+
+html.mobile-landscape-compact .codex-ribbon-btn .ui-sprite-icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* Home Menu (Screen 1) — Side-by-side landscape hero + 3 hanging stone-wood buttons */
+html.mobile-landscape-compact .kr-home-stage {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  overflow: hidden;
+}
+
+html.mobile-landscape-compact .kr-home-center-col {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: min(760px, 94%);
+  gap: 28px;
+}
+
+html.mobile-landscape-compact .kr-home-logo-wrap {
+  width: min(350px, 46%);
+  margin-bottom: 0;
+}
+
+html.mobile-landscape-compact .kr-home-btn-stack {
+  width: min(255px, 38%);
+  gap: 10px;
+  padding-top: 0;
+}
+
+html.mobile-landscape-compact .kr-home-btn-stack::before,
+html.mobile-landscape-compact .kr-home-btn-stack::after {
+  top: 10px;
+  bottom: 10px;
+  width: 10px;
+}
+
+html.mobile-landscape-compact .kr-stone-menu-btn {
+  min-height: 54px;
+  padding: 6px 14px;
+  border-width: 3px;
+}
+
+html.mobile-landscape-compact .kr-stone-menu-btn.is-primary {
+  min-height: 62px;
+}
+
+html.mobile-landscape-compact .kr-stone-btn-label {
+  font-size: 20px;
+  letter-spacing: 3px;
+}
+
+html.mobile-landscape-compact .kr-stone-menu-btn.is-primary .kr-stone-btn-label {
+  font-size: 24px;
+  letter-spacing: 4px;
+}
+
+html.mobile-landscape-compact .kr-stone-btn-sub {
+  font-size: 10px;
+}
+
+/* 3-Slot Save Panel (Screen 2) — Compact landscape fit */
+html.mobile-landscape-compact .kr-saves-stage {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+html.mobile-landscape-compact .kr-saves-wrap {
+  width: min(560px, calc(100% - 76px));
+}
+
+html.mobile-landscape-compact .kr-stone-panel {
+  padding: 9px 12px 11px;
+  border-radius: 15px;
+}
+
+html.mobile-landscape-compact .kr-stone-panel::before {
+  inset: 7px;
+}
+
+html.mobile-landscape-compact .kr-saves-header {
+  font-size: 16px;
+  padding: 2px 8px 7px;
+}
+
+html.mobile-landscape-compact .kr-saves-list {
+  gap: 7px;
+  padding: 0 5px 2px;
+}
+
+html.mobile-landscape-compact .kr-save-slot-card {
+  min-height: 68px;
+  padding: 7px 13px;
+  gap: 3px;
+  border-width: 2.5px;
+}
+
+html.mobile-landscape-compact .kr-slot-empty-main {
+  font-size: 21px;
+}
+
+html.mobile-landscape-compact .kr-slot-empty-sub {
+  font-size: 11px;
+}
+
+html.mobile-landscape-compact .kr-slot-num-title {
+  font-size: 16px;
+}
+
+html.mobile-landscape-compact .kr-slot-stats-row {
+  font-size: 11.5px;
+  gap: 5px 9px;
+}
+
+html.mobile-landscape-compact .kr-stone-close-tab {
+  top: 26px;
+  right: -46px;
+  width: 50px;
+  height: 50px;
+  border-radius: 0 13px 13px 0;
+  border-left: none;
+  z-index: 1;
+}
+
+html.mobile-landscape-compact .kr-stone-close-tab::before {
+  inset: 6px 6px 6px 0;
+  border-radius: 0 8px 8px 0;
+  border-left: none;
+}
+
+html.mobile-landscape-compact .kr-stone-close-tab span {
+  font-size: 20px;
+}
+
+/* Faction Select (Screen 3) — Wide 4-col landscape grid in compact height */
+html.mobile-landscape-compact .kr-title-stage,
+html.mobile-landscape-compact .kr-starter-stage {
+  padding-top: 5px;
+  padding-bottom: 6px;
+}
+
+html.mobile-landscape-compact .kr-title-crest-bar {
+  grid-template-columns: 120px 1fr 120px;
+  gap: 8px;
+  margin-bottom: -8px;
+  padding: 0 6px;
+}
+
+html.mobile-landscape-compact .kr-top-wood-pill {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 11px;
+  margin-bottom: 3px;
+}
+
+html.mobile-landscape-compact .kr-top-wood-pill.is-left {
+  justify-self: start !important;
+}
+
+html.mobile-landscape-compact .kr-top-wood-pill.is-right {
+  justify-self: end !important;
+}
+
+html.mobile-landscape-compact .kr-royal-crest {
+  width: 28px;
+  height: 28px;
+  font-size: 15px;
+  margin-bottom: -7px;
+  border-width: 2px;
+}
+
+html.mobile-landscape-compact .kr-starter-emblem-crest {
+  display: none;
+}
+
+html.mobile-landscape-compact .kr-starter-ribbon-wrap {
+  margin-bottom: -7px;
+}
+
+html.mobile-landscape-compact .kr-ribbon-banner {
+  padding: 4px 22px 4px;
+}
+
+html.mobile-landscape-compact .kr-ribbon-banner::before,
+html.mobile-landscape-compact .kr-ribbon-banner::after {
+  display: block;
+  width: 20px;
+  top: 5px;
+}
+
+html.mobile-landscape-compact .kr-ribbon-banner::before {
+  left: -15px;
+}
+
+html.mobile-landscape-compact .kr-ribbon-banner::after {
+  right: -15px;
+}
+
+html.mobile-landscape-compact .kr-ribbon-banner h1,
+html.mobile-landscape-compact .kr-ribbon-banner h2 {
+  font-size: 14.5px;
+  letter-spacing: 1px;
+}
+
+html.mobile-landscape-compact .kr-ribbon-subplate {
+  display: none;
+}
+
+html.mobile-landscape-compact .kr-wood-panel {
+  padding: 6px;
+  border-radius: 14px;
+}
+
+html.mobile-landscape-compact .kr-parchment-body {
+  padding: 10px 10px 8px;
+  border-radius: 10px;
+}
+
+html.mobile-landscape-compact .kr-section {
+  margin-bottom: 6px;
+}
+
+html.mobile-landscape-compact .kr-section-head {
+  margin-bottom: 5px;
+}
+
+html.mobile-landscape-compact .kr-section-title {
+  font-size: 12px;
+}
+
+html.mobile-landscape-compact .kr-fair-seal {
+  font-size: 9.5px;
+  padding: 1px 7px;
+}
+
+html.mobile-landscape-compact .kr-faction-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+html.mobile-landscape-compact .kr-faction-card {
+  padding: 0 5px 5px;
+  border-width: 2px;
+  border-radius: 10px;
+}
+
+html.mobile-landscape-compact .kr-fac-banner-top {
+  width: calc(100% + 10px);
+  margin: 0 -5px 3px;
+  padding: 1px 5px;
+}
+
+html.mobile-landscape-compact .kr-fac-status {
+  font-size: 9px;
+}
+
+html.mobile-landscape-compact .kr-fac-emblem-ring {
+  width: 32px;
+  height: 32px;
+}
+
+html.mobile-landscape-compact .kr-fac-emblem-ring img {
+  width: 24px;
+  height: 24px;
+}
+
+html.mobile-landscape-compact .kr-fac-unit-sprite {
+  width: 22px;
+  height: 22px;
+}
+
+html.mobile-landscape-compact .kr-fac-name {
+  font-size: 12px;
+}
+
+html.mobile-landscape-compact .kr-fac-sub {
+  font-size: 9px;
+}
+
+html.mobile-landscape-compact .kr-fac-sig {
+  margin-top: 3px;
+  font-size: 9.5px;
+  padding: 1px 5px 1px 4px;
+}
+
+html.mobile-landscape-compact .kr-faction-dossier {
+  flex-direction: row;
+  gap: 8px;
+  padding: 5px 9px;
+}
+
+html.mobile-landscape-compact .kr-dossier-diorama {
+  width: 76px;
+  min-height: 46px;
+  padding-bottom: 12px;
+}
+
+html.mobile-landscape-compact .kr-dossier-fortress {
+  width: 38px;
+  height: 38px;
+}
+
+html.mobile-landscape-compact .kr-dossier-unit {
+  width: 20px;
+  height: 20px;
+}
+
+html.mobile-landscape-compact .kr-dossier-plate {
+  font-size: 8.5px;
+}
+
+html.mobile-landscape-compact .kr-dossier-body {
+  font-size: 10.5px;
+  gap: 2px;
+  line-height: 1.3;
+}
+
+html.mobile-landscape-compact .kr-dossier-tag {
+  font-size: 9px;
+  padding: 1px 6px;
+}
+
+html.mobile-landscape-compact .kr-war-cta {
+  min-height: 35px;
+  padding: 5px 12px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+
+/* Settings Modal in Compact Landscape */
+html.mobile-landscape-compact .kr-settings-backdrop {
+  padding: 8px 12px;
+}
+
+html.mobile-landscape-compact .kr-settings-wrap {
+  width: min(640px, calc(100% - 70px));
+  max-height: 94%;
+}
+
+html.mobile-landscape-compact .kr-settings-panel {
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+html.mobile-landscape-compact .kr-settings-body {
+  padding: 8px 10px;
+  overflow-y: auto;
+  max-height: calc(100% - 34px);
+}
+
+html.mobile-landscape-compact .kr-settings-diff-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+html.mobile-landscape-compact .kr-diff-card {
+  padding: 4px 7px;
+}
+
+html.mobile-landscape-compact .kr-diff-shield {
+  width: 28px;
+  height: 30px;
+}
+
+html.mobile-landscape-compact .kr-diff-inscription {
+  margin-top: 4px;
+  padding: 3px 8px;
+  font-size: 10.5px;
+}
+
+html.mobile-landscape-compact .kr-settings-audio-row {
+  padding: 5px 9px;
+  margin-bottom: 6px;
+}
+
+html.mobile-landscape-compact .kr-settings-audio-label strong {
+  font-size: 12px;
+}
+
+html.mobile-landscape-compact .kr-settings-audio-label span {
+  font-size: 10px;
+}
+
+/* Run Topbar & Starter Spell 3-Pick in Compact Landscape */
+html.mobile-landscape-compact .run-topbar {
+  flex-wrap: nowrap !important;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  gap: 5px;
+  min-height: 29px;
+  overflow: hidden;
+  border-bottom-width: 2px;
+}
+
+html.mobile-landscape-compact .run-topbar-group,
+html.mobile-landscape-compact .run-topbar-spells {
+  flex-wrap: nowrap !important;
+  gap: 4px;
+  min-width: 0;
+}
+
+html.mobile-landscape-compact .run-topbar-group:first-child {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+html.mobile-landscape-compact .run-topbar-group:first-child::-webkit-scrollbar {
+  display: none;
+}
+
+html.mobile-landscape-compact .boss-preview-pill {
+  display: none !important;
+}
+
+html.mobile-landscape-compact .run-pill,
+html.mobile-landscape-compact .run-spell-chip {
+  padding: 1px 6px;
+  font-size: 10.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+html.mobile-landscape-compact .run-back-btn {
+  min-height: 23px;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+
+html.mobile-landscape-compact .kr-starter-shell {
+  width: min(820px, 100%);
+  margin: auto 0;
+}
+
+html.mobile-landscape-compact .kr-loadout-rack {
+  grid-template-columns: 1fr auto 1fr;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+html.mobile-landscape-compact .kr-slot-box {
+  padding: 3px 7px;
+  gap: 6px;
+  border-width: 2px;
+  border-radius: 9px;
+}
+
+html.mobile-landscape-compact .kr-slot-icon-frame {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border-width: 2px;
+  font-size: 14px;
+}
+
+html.mobile-landscape-compact .kr-slot-icon-frame img {
+  width: 20px;
+  height: 20px;
+}
+
+html.mobile-landscape-compact .kr-slot-head {
+  margin-bottom: 1px;
+}
+
+html.mobile-landscape-compact .kr-slot-tag {
+  font-size: 9px;
+  padding: 0 5px;
+}
+
+html.mobile-landscape-compact .kr-slot-cd {
+  font-size: 9.5px;
+}
+
+html.mobile-landscape-compact .kr-slot-title {
+  font-size: 11px;
+}
+
+html.mobile-landscape-compact .kr-slot-desc {
+  display: none;
+}
+
+html.mobile-landscape-compact .kr-slot-plus {
+  width: 20px;
+  height: 20px;
+  font-size: 13px;
+  border-width: 2px;
+}
+
+html.mobile-landscape-compact .kr-spell-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+html.mobile-landscape-compact .kr-spell-tablet {
+  border-width: 2.5px;
+  border-radius: 12px;
+  box-shadow: 0 3px 0 #24140a, 0 6px 12px rgba(0, 0, 0, 0.22);
+}
+
+html.mobile-landscape-compact .kr-tablet-stage {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  min-height: 46px;
+  border-bottom-width: 2px;
+}
+
+html.mobile-landscape-compact .kr-spell-medallion {
+  width: 38px;
+  height: 38px;
+  border-width: 2px;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px #23140b, 0 0 12px color-mix(in srgb, var(--spell-accent, #5588ff) 55%, transparent);
+}
+
+html.mobile-landscape-compact .kr-spell-hero-img {
+  width: 28px;
+  height: 28px;
+}
+
+html.mobile-landscape-compact .kr-tablet-cd {
+  top: 4px;
+  right: 5px;
+  padding: 1px 5px;
+  font-size: 9px;
+  border-width: 1.5px;
+}
+
+html.mobile-landscape-compact .kr-tablet-role {
+  position: static;
+  transform: none;
+  padding: 1px 6px;
+  font-size: 9.5px;
+  border-width: 1.5px;
+  box-shadow: none;
+}
+
+html.mobile-landscape-compact .kr-tablet-body {
+  padding: 5px 7px 4px;
+  gap: 3px;
+}
+
+html.mobile-landscape-compact .kr-tablet-name {
+  font-size: 13px;
+  text-align: left;
+}
+
+html.mobile-landscape-compact .kr-tablet-lv1,
+html.mobile-landscape-compact .kr-tablet-lv3 {
+  font-size: 10px;
+  line-height: 1.24;
+  padding: 3px 5px;
+  gap: 4px;
+}
+
+html.mobile-landscape-compact .kr-tablet-lv1 {
+  padding: 0;
+}
+
+html.mobile-landscape-compact .kr-lv-chip {
+  font-size: 9px;
+  padding: 0 4px;
+}
+
+html.mobile-landscape-compact .kr-tablet-hint {
+  display: none;
+}
+
+html.mobile-landscape-compact .kr-tablet-cta {
+  margin: 0 6px 6px;
+  padding: 4px 6px;
+  font-size: 11px;
+  border-width: 2px;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 #1f1108;
+}
+
+/* Restore multi-column landscape layouts for Reward / Camp / Shop / Event in compact mobile */
+html.mobile-landscape-compact .run-center-scroll {
+  padding-top: 8px;
+  padding-bottom: 12px;
+}
+
+html.mobile-landscape-compact .run-card {
+  padding: 11px 13px 12px;
+  border-radius: 16px;
+}
+
+html.mobile-landscape-compact .phase-header {
+  margin-bottom: 8px;
+  gap: 8px;
+}
+
+html.mobile-landscape-compact .phase-icon {
+  width: 34px;
+  height: 34px;
+  font-size: 18px;
+  border-radius: 10px;
+}
+
+html.mobile-landscape-compact .phase-header h2 {
+  font-size: 16px;
+}
+
+html.mobile-landscape-compact .phase-header p {
+  font-size: 11px;
+}
+
+html.mobile-landscape-compact .spoils-banner {
+  padding: 5px 9px;
+  font-size: 11.5px;
+  margin-bottom: 8px;
+}
+
+html.mobile-landscape-compact .reward-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+html.mobile-landscape-compact .reward-card {
+  padding: 9px 10px;
+  gap: 5px;
+  border-radius: 12px;
+}
+
+html.mobile-landscape-compact .camp-grid,
+html.mobile-landscape-compact .shop-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+html.mobile-landscape-compact .camp-card,
+html.mobile-landscape-compact .shop-item-card {
+  padding: 9px 10px;
+  gap: 5px;
+}
+
+/* Defeat Retry Modal & Expedition Summary in Compact Phone Landscape */
+html.mobile-landscape-compact .result-card {
+  width: min(560px, 100%);
+  padding: 7px 13px 9px;
+  border-width: 3px;
+  border-radius: 16px;
+}
+
+html.mobile-landscape-compact .result-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+
+html.mobile-landscape-compact .result-icon .ui-sprite-icon {
+  width: 22px;
+  height: 22px;
+}
+
+html.mobile-landscape-compact .result-card h2 {
+  margin: 1px 0 2px;
+  font-size: 15.5px;
+  line-height: 1.15;
+}
+
+html.mobile-landscape-compact .result-card p {
+  margin: 0 0 4px;
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+
+html.mobile-landscape-compact .result-hearts-badge {
+  margin-bottom: 4px;
+  padding: 1px 8px;
+  font-size: 10.5px;
+}
+
+html.mobile-landscape-compact .result-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 5px;
+}
+
+html.mobile-landscape-compact .result-stat-box {
+  padding: 4px 5px;
+  border-radius: 9px;
+}
+
+html.mobile-landscape-compact .result-stat-box span {
+  font-size: 9.5px;
+  line-height: 1.2;
+}
+
+html.mobile-landscape-compact .result-stat-box strong {
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+html.mobile-landscape-compact #result-so-close,
+html.mobile-landscape-compact .result-so-close {
+  margin-bottom: 5px;
+  padding: 4px 8px;
+  border-radius: 10px;
+}
+
+html.mobile-landscape-compact .result-so-close-head {
+  margin-bottom: 4px;
+  font-size: 11px;
+  gap: 4px;
+}
+
+html.mobile-landscape-compact .so-close-best-badge {
+  font-size: 9.5px;
+  padding: 0 5px;
+}
+
+html.mobile-landscape-compact .result-so-close-track {
+  height: 8px;
+  margin-bottom: 4px;
+}
+
+html.mobile-landscape-compact .result-so-close-detail {
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+
+html.mobile-landscape-compact .result-card .modal-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+html.mobile-landscape-compact .result-card .modal-actions button {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 12px;
+  border-width: 2px;
+  border-radius: 11px;
+}
+
+html.mobile-landscape-compact .summary-card {
+  width: min(680px, 100%);
+  padding: 6px 12px 7px;
+  border-width: 3px;
+  border-radius: 15px;
+}
+
+html.mobile-landscape-compact .summary-icon {
+  font-size: 18px;
+  line-height: 1;
+}
+
+html.mobile-landscape-compact .summary-icon .ui-sprite-icon {
+  width: 18px;
+  height: 18px;
+}
+
+html.mobile-landscape-compact .summary-card h2 {
+  margin: 1px 0 2px;
+  font-size: 15px;
+  line-height: 1.15;
+}
+
+html.mobile-landscape-compact .summary-subtitle {
+  margin: 0 0 4px;
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+html.mobile-landscape-compact .summary-subtitle .ui-sprite-icon,
+html.mobile-landscape-compact .summary-subtitle .emblem-sprite-icon,
+html.mobile-landscape-compact .summary-subtitle .faction-icon-img {
+  width: 14px;
+  height: 14px;
+}
+
+html.mobile-landscape-compact .summary-36-progress {
+  padding: 4px 8px;
+  border-radius: 9px;
+  border-width: 1.5px;
+  margin-bottom: 4px;
+}
+
+html.mobile-landscape-compact .summary-36-header {
+  font-size: 10px;
+  gap: 2px 8px;
+  line-height: 1.25;
+}
+
+html.mobile-landscape-compact .summary-36-header .ui-sprite-icon {
+  width: 12px;
+  height: 12px;
+}
+
+html.mobile-landscape-compact .summary-new-record {
+  font-size: 9px;
+  padding: 0 5px;
+}
+
+html.mobile-landscape-compact .summary-36-track {
+  height: 7px;
+  margin: 4px 0 2px;
+}
+
+html.mobile-landscape-compact .summary-36-marker {
+  top: -3px;
+  bottom: -3px;
+}
+
+html.mobile-landscape-compact .summary-36-act-ticks {
+  font-size: 9px;
+  line-height: 1.15;
+}
+
+html.mobile-landscape-compact .summary-stats-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+html.mobile-landscape-compact .summary-stats-grid .result-stat-box {
+  padding: 2px 5px;
+  border-width: 1.5px;
+  border-radius: 7px;
+}
+
+html.mobile-landscape-compact .summary-stats-grid .result-stat-box span {
+  font-size: 9px;
+  line-height: 1.15;
+}
+
+html.mobile-landscape-compact .summary-stats-grid .result-stat-box strong {
+  font-size: 11.5px;
+  line-height: 1.15;
+}
+
+html.mobile-landscape-compact .summary-stats-grid .result-stat-box .ui-sprite-icon {
+  width: 12px;
+  height: 12px;
+}
+
+html.mobile-landscape-compact .summary-spells {
+  padding: 3px 8px;
+  gap: 5px;
+  font-size: 10px;
+  line-height: 1.2;
+  margin-bottom: 4px;
+  border-radius: 8px;
+}
+
+html.mobile-landscape-compact .summary-spells .spell-sprite-icon,
+html.mobile-landscape-compact .summary-spells .spell-icon-img {
+  width: 14px;
+  height: 14px;
+}
+
+html.mobile-landscape-compact .summary-relics-wall {
+  gap: 3px;
+  margin-bottom: 4px;
+  max-height: 30px;
+  overflow-y: auto;
+}
+
+html.mobile-landscape-compact .summary-relic-pill {
+  padding: 1px 6px 1px 3px;
+  font-size: 10px;
+}
+
+html.mobile-landscape-compact .summary-relics-empty {
+  font-size: 10px;
+  line-height: 1.2;
+  margin-bottom: 4px;
+}
+
+html.mobile-landscape-compact .summary-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+html.mobile-landscape-compact .summary-actions button {
+  min-height: 30px;
+  padding: 3px 12px;
+  font-size: 11.5px;
+  border-width: 2px;
+  border-radius: 9px;
+}
+
+/* =========================================================
+   Codex Book on Mobile & Rotated Viewports
+   Part A: Shared structural 2-page spread & scroll rules
+   ========================================================= */
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-book-shell {
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  max-height: none;
+  gap: 4px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-book-topbar {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-book-heading {
+  flex: 1;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-book-heading h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-book-career-chips {
+  display: none;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-ribbons {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 4px;
+  width: 100%;
+  margin-bottom: -1px;
+  padding: 2px 4px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-ribbons::-webkit-scrollbar {
+  display: none;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-ribbon-btn {
+  flex: 0 0 auto;
+  transform: none;
+  box-shadow: none;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-ribbon-btn.active {
+  transform: none;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-leather-cover {
+  min-width: 0;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-spread-base {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: hidden;
+  border-radius: 7px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-spine-crease {
+  display: block;
+  width: 18px;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-paper-stack {
+  display: none !important;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page.page-left {
+  border-right: 1px solid rgba(110, 74, 34, 0.25);
+  border-bottom: none;
+  box-shadow: inset -16px 0 20px -14px rgba(72, 42, 16, 0.28);
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page.page-right {
+  border-left: 1px solid rgba(255, 248, 224, 0.65);
+  box-shadow: inset 16px 0 20px -14px rgba(72, 42, 16, 0.26);
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-turn-leaf {
+  width: 50%;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-turn-leaf.turn-next {
+  left: 50% !important;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-turn-leaf.turn-prev {
+  left: 0 !important;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-page-content {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .codex-nav-hint {
+  display: none;
+}
+
+/* Wrapped + horizontally scrollable stat tables across all mobile/tablet widths */
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-section.stats-sec {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-stat-table {
+  width: 100%;
+  table-layout: auto;
+}
+
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-stat-table th,
+:is(html.mobile-landscape-compact, html.mobile-landscape-rotated) .detail-stat-table td {
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* =========================================================
+   Part B: Compact Phone Codex Sizing (logicalHeight <= 540)
+   ========================================================= */
+
+html.mobile-landscape-compact .codex-book-shell {
+  gap: 3px;
+}
+
+html.mobile-landscape-compact .codex-book-topbar {
+  padding: 3px 6px;
+  border-width: 2px;
+  border-radius: 10px;
+}
+
+html.mobile-landscape-compact .codex-book-heading h2 {
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+html.mobile-landscape-compact .codex-top-actions {
+  gap: 4px;
+}
+
+html.mobile-landscape-compact .codex-top-actions .secondary-btn {
+  min-height: 30px;
+  padding: 2px 8px;
+  border-width: 2px;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 var(--ink);
+  font-size: 11px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+html.mobile-landscape-compact .codex-ribbons {
+  gap: 3px;
+}
+
+html.mobile-landscape-compact .codex-ribbon-btn {
+  min-height: 27px;
+  gap: 3px;
+  padding: 2px 6px 4px;
+  border-width: 1.5px;
+  border-radius: 7px 7px 0 0;
+  font-size: 10px;
+}
+
+html.mobile-landscape-compact .codex-ribbon-btn small {
+  padding: 0 3px;
+  font-size: 8.5px;
+}
+
+html.mobile-landscape-compact .codex-leather-cover {
+  padding: 5px 7px;
+  border-width: 2px;
+  border-radius: 11px;
+}
+
+html.mobile-landscape-compact .codex-page-inner {
+  padding: 4px 7px 3px;
+}
+
+html.mobile-landscape-compact .codex-page-inner.side-left {
+  padding-right: 10px;
+}
+
+html.mobile-landscape-compact .codex-page-inner.side-right {
+  padding-left: 10px;
+}
+
+html.mobile-landscape-compact .codex-page-header {
+  gap: 4px;
+  min-width: 0;
+  margin-bottom: 4px;
+  padding-bottom: 3px;
+  border-bottom-width: 1px;
+}
+
+html.mobile-landscape-compact .codex-page-chapter {
+  max-width: 46%;
+  overflow: hidden;
+  font-size: 9px;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.mobile-landscape-compact .codex-page-title {
+  overflow: hidden;
+  font-size: 11.5px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.mobile-landscape-compact .codex-page-content {
+  gap: 5px;
+  padding-right: 2px;
+}
+
+html.mobile-landscape-compact .codex-page-footer {
+  gap: 4px;
+  margin-top: 2px;
+  padding-top: 2px;
+  font-size: 9px;
+}
+
+html.mobile-landscape-compact .codex-page-ornament {
+  font-size: 8px;
+}
+
+html.mobile-landscape-compact .codex-corner-turn {
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+}
+
+html.mobile-landscape-compact .codex-corner-turn:hover {
+  width: 36px;
+  height: 36px;
+}
+
+html.mobile-landscape-compact .codex-corner-turn span {
+  padding: 3px 6px;
+  font-size: 14px;
+}
+
+html.mobile-landscape-compact .gallery-page-wrap {
+  height: auto;
+  min-height: 100%;
+  gap: 4px;
+}
+
+html.mobile-landscape-compact .gallery-avatar-grid {
+  gap: 6px;
+}
+
+html.mobile-landscape-compact .gallery-avatar-grid.cols-3 {
+  gap: 5px;
+}
+
+html.mobile-landscape-compact .codex-avatar-tile {
+  min-height: 0;
+  gap: 3px;
+  padding: 4px 4px 5px;
+  border-width: 1.5px;
+  border-radius: 10px;
+  box-shadow: 0 2px 0 rgba(74, 42, 16, 0.35);
+}
+
+html.mobile-landscape-compact .avatar-portrait-frame {
+  max-width: 96px;
+  border-width: 1.5px;
+  border-radius: 9px;
+}
+
+html.mobile-landscape-compact .codex-avatar-tile.tile-xl .avatar-portrait-frame {
+  max-width: 112px;
+}
+
+html.mobile-landscape-compact .codex-avatar-tile.tile-lg .avatar-portrait-frame {
+  max-width: 104px;
+}
+
+html.mobile-landscape-compact .codex-avatar-tile.tile-md .avatar-portrait-frame {
+  max-width: 82px;
+}
+
+html.mobile-landscape-compact .avatar-tile-name {
+  font-size: 10.5px;
+}
+
+html.mobile-landscape-compact .codex-avatar-tile.tile-xl .avatar-tile-name {
+  font-size: 12.5px;
+}
+
+html.mobile-landscape-compact .avatar-lock-pill {
+  top: 3px;
+  left: 3px;
+  padding: 2px 3px;
+  font-size: 9px;
+}
+
+html.mobile-landscape-compact .avatar-corner-badge {
+  right: 3px;
+  bottom: 3px;
+  padding: 1px 4px;
+  font-size: 8px;
+}
+
+html.mobile-landscape-compact .gallery-sub-hint {
+  padding: 4px 6px;
+  font-size: 9.5px;
+}
+
+html.mobile-landscape-compact .gallery-boss-summary {
+  margin-top: 5px;
+  padding: 7px 8px;
+  border-width: 1.5px;
+  border-radius: 10px;
+}
+
+html.mobile-landscape-compact .boss-summary-title {
+  margin-bottom: 3px;
+  font-size: 12px;
+}
+
+html.mobile-landscape-compact .gallery-boss-summary p {
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+html.mobile-landscape-compact .detail-left-showcase {
+  height: auto;
+  min-height: 100%;
+  gap: 6px;
+}
+
+html.mobile-landscape-compact .detail-hero-frame {
+  flex: 0 0 126px;
+  min-height: 126px;
+  max-height: 150px;
+  padding: 6px 6px 26px;
+  border-width: 2px;
+  border-radius: 10px;
+  background-size: 100px 100px;
+}
+
+html.mobile-landscape-compact .hero-vfx-backdrop {
+  width: 110px;
+  height: 110px;
+  opacity: 0.25;
+}
+
+html.mobile-landscape-compact .hero-giant-icon {
+  width: 84px;
+  height: 84px;
+}
+
+html.mobile-landscape-compact .hero-giant-icon.relic-img,
+html.mobile-landscape-compact .hero-giant-icon.medal-img {
+  width: 90px;
+  height: 90px;
+}
+
+html.mobile-landscape-compact .hero-bottom-badge {
+  bottom: 4px;
+  padding: 2px 8px;
+  font-size: 9.5px;
+}
+
+html.mobile-landscape-compact .hero-top-crest {
+  top: 4px;
+  left: 4px;
+  width: 36px;
+  height: 36px;
+  border-width: 2px;
+  border-radius: 9px;
+}
+
+html.mobile-landscape-compact .hero-top-crest img {
+  width: 28px;
+  height: 28px;
+}
+
+/* Clear .hero-top-crest cleanly so left crest never overlaps first building */
+html.mobile-landscape-compact .hero-bld-parade {
+  gap: 4px;
+  margin-top: 10px;
+  padding-left: 42px;
+}
+
+html.mobile-landscape-compact .hero-bld-parade img {
+  width: 40px;
+  height: 40px;
+}
+
+html.mobile-landscape-compact .hero-bld-parade .big img {
+  width: 48px;
+  height: 48px;
+}
+
+html.mobile-landscape-compact .hero-bld-parade span {
+  padding: 1px 4px;
+  font-size: 8.5px;
+}
+
+html.mobile-landscape-compact .hero-unit-strip {
+  bottom: 4px;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 9.5px;
+}
+
+html.mobile-landscape-compact .hero-unit-strip img {
+  width: 20px;
+  height: 20px;
+}
+
+html.mobile-landscape-compact .hero-unit-trio {
+  gap: 5px;
+}
+
+html.mobile-landscape-compact .hero-unit-trio .pose-card img {
+  width: 48px;
+  height: 48px;
+}
+
+html.mobile-landscape-compact .hero-unit-trio .pose-card.main img {
+  width: 70px;
+  height: 70px;
+}
+
+html.mobile-landscape-compact .pose-card span {
+  padding: 1px 5px;
+  font-size: 9px;
+}
+
+html.mobile-landscape-compact .hero-bld-trio {
+  gap: 5px;
+}
+
+html.mobile-landscape-compact .hero-bld-col img {
+  width: 50px;
+  height: 50px;
+}
+
+html.mobile-landscape-compact .hero-bld-col.featured img {
+  width: 64px;
+  height: 64px;
+}
+
+html.mobile-landscape-compact .hero-bld-col span {
+  padding: 1px 5px;
+  font-size: 9px;
+}
+
+html.mobile-landscape-compact .detail-hero-caption {
+  gap: 4px;
+  padding: 6px 8px;
+  border-width: 1.5px;
+  border-radius: 9px;
+}
+
+html.mobile-landscape-compact .detail-title-row {
+  gap: 4px;
+}
+
+html.mobile-landscape-compact .detail-title-row h3 {
+  font-size: 14.5px;
+}
+
+html.mobile-landscape-compact .detail-en {
+  font-size: 10px;
+}
+
+html.mobile-landscape-compact .detail-sub-pills {
+  gap: 4px;
+}
+
+html.mobile-landscape-compact .detail-pill {
+  padding: 1.5px 6px;
+  font-size: 9.5px;
+}
+
+html.mobile-landscape-compact .detail-quote {
+  margin-top: 0;
+  padding: 5px 7px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+html.mobile-landscape-compact .detail-crown-box {
+  gap: 4px;
+  padding: 6px;
+  border-radius: 9px;
+}
+
+html.mobile-landscape-compact .detail-crown-label {
+  font-size: 10px;
+}
+
+html.mobile-landscape-compact .crown-pill.lg {
+  padding: 2px 6px;
+  font-size: 10px;
+}
+
+html.mobile-landscape-compact .detail-right-article {
+  gap: 6px;
+}
+
+html.mobile-landscape-compact .detail-section {
+  gap: 4px;
+  padding: 7px 8px;
+  border-width: 1px;
+  border-radius: 9px;
+}
+
+html.mobile-landscape-compact .detail-section h4 {
+  font-size: 12.5px;
+}
+
+html.mobile-landscape-compact .detail-section p {
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+html.mobile-landscape-compact .detail-kv-grid {
+  gap: 4px;
+}
+
+html.mobile-landscape-compact .kv-cell {
+  gap: 1px;
+  padding: 4px 6px;
+  border-radius: 7px;
+}
+
+html.mobile-landscape-compact .kv-cell span {
+  font-size: 9px;
+}
+
+html.mobile-landscape-compact .kv-cell strong {
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+html.mobile-landscape-compact .detail-bars {
+  gap: 4px;
+}
+
+html.mobile-landscape-compact .detail-bar-row {
+  grid-template-columns: 48px 1fr 48px;
+  gap: 4px;
+}
+
+html.mobile-landscape-compact .detail-bar-label,
+html.mobile-landscape-compact .detail-bar-val {
+  font-size: 10px;
+}
+
+html.mobile-landscape-compact .detail-bar-track {
+  height: 7px;
+}
+
+html.mobile-landscape-compact .detail-stat-table {
+  font-size: 10px;
+}
+
+html.mobile-landscape-compact .detail-stat-table th,
+html.mobile-landscape-compact .detail-stat-table td {
+  padding: 3px 4px;
+}
+
+html.mobile-landscape-compact .detail-reward-note {
+  padding: 5px 6px;
+  font-size: 10.5px;
+}
+
+html.mobile-landscape-compact .book-boss-diorama {
+  height: 140px;
+  border-width: 2px;
+  border-radius: 10px;
+  background-size: 100px 100px;
+}
+
+html.mobile-landscape-compact .boss-scenery {
+  width: 42px;
+  height: 42px;
+}
+
+html.mobile-landscape-compact .boss-guard {
+  bottom: 28px;
+  width: 48px;
+  height: 48px;
+}
+
+html.mobile-landscape-compact .boss-vfx-float {
+  width: 40px;
+  height: 40px;
+}
+
+html.mobile-landscape-compact .boss-core-hero {
+  width: 92px;
+  height: 92px;
+}
+
+html.mobile-landscape-compact .boss-unit-line {
+  bottom: 5px;
+  gap: 4px;
+  padding: 3px 8px;
+}
+
+html.mobile-landscape-compact .boss-unit-line img {
+  width: 20px;
+  height: 20px;
+}
+
+html.mobile-landscape-compact .boss-wax-seal {
+  top: 5px;
+  left: 5px;
+  padding: 3px 7px;
+  font-size: 9px;
+}
+
+/* Fixed .codex-book-nav fit on small 320x568 (568x320 landscape) screens */
+html.mobile-landscape-compact .codex-book-nav {
+  flex-direction: row;
+  gap: 4px;
+  padding: 3px 6px;
+  border-width: 2px;
+  border-radius: 10px;
+}
+
+html.mobile-landscape-compact .codex-nav-btn {
+  flex: 0 0 auto;
+  min-width: 64px;
+  min-height: 28px;
+  padding: 3px 6px;
+  border-width: 2px;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 var(--ink);
+  font-size: 10.5px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+html.mobile-landscape-compact .codex-nav-center {
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+html.mobile-landscape-compact .codex-spread-indicator {
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+html.mobile-landscape-compact .codex-chapter-pill {
+  overflow: hidden;
+  max-width: 140px;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.mobile-landscape-compact .codex-inline-back-chip {
+  flex-shrink: 0;
+  min-height: 0;
+  padding: 2px 6px;
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+html.mobile-landscape-compact .codex-page-dots {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  max-width: 100%;
+}
+
+html.mobile-landscape-compact .codex-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  min-height: 0;
+  padding: 0;
+  border-width: 1px;
+}
+
+html.mobile-landscape-compact .codex-dot.active {
+  width: 16px;
+}
+
+/* =========================================================
+   Part C: Rotated & Landscape Tablet Sizing (logicalHeight > 540)
+   Keeps full generous tablet typography (e.g. 600x960 rotated)
+   ========================================================= */
+
+html.mobile-landscape-tablet .kr-home-stage {
+  padding-top: 12px;
+  padding-bottom: 14px;
+}
+
+html.mobile-landscape-tablet .kr-home-logo-wrap {
+  width: min(350px, 54%);
+  margin-bottom: -10px;
+}
+
+html.mobile-landscape-tablet .kr-home-btn-stack {
+  width: min(290px, 44%);
+  gap: 10px;
+  padding-top: 14px;
+}
+
+html.mobile-landscape-tablet .kr-home-btn-stack::before,
+html.mobile-landscape-tablet .kr-home-btn-stack::after {
+  top: -14px;
+  bottom: 20px;
+}
+
+html.mobile-landscape-tablet .kr-stone-menu-btn {
+  min-height: 60px;
+  padding: 8px 18px;
+}
+
+html.mobile-landscape-tablet .kr-stone-menu-btn.is-primary {
+  min-height: 68px;
+}
+
+html.mobile-landscape-tablet .kr-stone-btn-label {
+  font-size: 23px;
+}
+
+html.mobile-landscape-tablet .kr-stone-menu-btn.is-primary .kr-stone-btn-label {
+  font-size: 27px;
+}
+
+html.mobile-landscape-tablet .codex-book-topbar {
+  padding: 6px 12px;
+  border-radius: 12px;
+}
+
+html.mobile-landscape-tablet .codex-book-heading h2 {
+  font-size: 18px;
+}
+
+html.mobile-landscape-tablet .codex-ribbon-btn {
+  padding: 4px 10px 6px;
+  font-size: 12px;
+}
+
+html.mobile-landscape-tablet .codex-leather-cover {
+  padding: 9px 11px;
+  border-radius: 14px;
+}
+
+html.mobile-landscape-tablet .codex-page-inner {
+  padding: 10px 14px 8px;
+}
+
+html.mobile-landscape-tablet .codex-page-title {
+  font-size: 15px;
+}
+
+html.mobile-landscape-tablet .codex-page-chapter {
+  font-size: 11px;
+}
+
+html.mobile-landscape-tablet .detail-hero-frame {
+  min-height: 205px;
+  max-height: 270px;
+}
+
+html.mobile-landscape-tablet .hero-top-crest {
+  top: 8px;
+  left: 10px;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+}
+
+html.mobile-landscape-tablet .hero-top-crest img {
+  width: 40px;
+  height: 40px;
+}
+
+html.mobile-landscape-tablet .hero-bld-parade {
+  padding-left: 64px;
+  margin-top: 16px;
+  gap: 6px;
+}
+
+html.mobile-landscape-tablet .hero-bld-slot img {
+  width: 60px;
+  height: 60px;
+}
+
+html.mobile-landscape-tablet .hero-bld-slot.big img {
+  width: 72px;
+  height: 72px;
+}
+
+html.mobile-landscape-tablet .hero-bld-slot span {
+  font-size: 10px;
+  padding: 1px 5px;
+}
+
+html.mobile-landscape-tablet .detail-title-row h3 {
+  font-size: 19px;
+}
+
+html.mobile-landscape-tablet .detail-quote {
+  font-size: 13px;
+}
+
+html.mobile-landscape-tablet .detail-section h4 {
+  font-size: 15px;
+}
+
+html.mobile-landscape-tablet .detail-section p {
+  font-size: 13.5px;
+}
+
+html.mobile-landscape-tablet .detail-stat-table {
+  font-size: 12.5px;
+}
+
+html.mobile-landscape-tablet .codex-book-nav {
+  padding: 6px 12px;
+}
+
+html.mobile-landscape-tablet .codex-nav-btn {
+  min-width: 96px;
+  font-size: 12.5px;
+}
+
+html.mobile-landscape-tablet .codex-nav-center {
+  flex: 1;
+  min-width: 0;
+}
+
+/* =========================================================
+   Mobile Landscape Overrides for Plan A Home + Plan B Top + Plan A Bottom
+   ========================================================= */
+html.mobile-landscape-compact #app {
+  display: flex;
+  flex-direction: column;
+}
+
+html.mobile-landscape-compact #top-bar.hud-top-imperial {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  min-height: 32px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  gap: 4px;
+}
+
+html.mobile-landscape-compact .hud-troop-crest {
+  width: 184px;
+  height: 38px;
+  margin: -3px 0 -9px;
+  grid-template-columns: 1fr 32px 1fr;
+  padding: 0 13px;
+}
+
+html.mobile-landscape-compact .troop-slot {
+  height: 16px;
+  padding: 0 4px;
+}
+
+html.mobile-landscape-compact .troop-val-group {
+  font-size: 10.5px;
+  gap: 2px;
+}
+
+html.mobile-landscape-compact .troop-crest-center {
+  width: 32px;
+  height: 32px;
+}
+
+html.mobile-landscape-compact #stage-wrap {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+/* Keep right-side Kingdom Rush thumb rail, now floating cleanly with zero dark solid sidebar! */
+html.mobile-landscape-compact #bottom-bar.hud-bottom-floating {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  width: 82px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px max(4px, env(safe-area-inset-right, 0px)) 6px 2px;
+  background: transparent;
+  border-left: none;
+  pointer-events: none;
+}
+
+html.mobile-landscape-compact #bottom-bar.hud-bottom-floating .spells-dock {
+  flex-direction: column;
+  gap: 8px;
+}
+
+html.mobile-landscape-compact #bottom-bar.hud-bottom-floating .spell-btn {
+  width: 72px;
+  min-width: 72px;
+  max-width: 72px;
+  min-height: 76px;
+  padding: 6px 4px;
+  gap: 3px;
+  flex-direction: column;
+}
+
+html.mobile-landscape-compact #bottom-bar.hud-bottom-floating .spell-icon {
+  width: 34px;
+  height: 34px;
+}
+
+html.mobile-landscape-compact .hud-hint-corner {
+  display: none !important;
+}
+
+/* Mobile Compact Title Home (Plan A) */
+html.mobile-landscape-compact .kr-home-stage.kr-home-plan-a {
+  padding: 8px 14px;
+}
+
+html.mobile-landscape-compact .kr-home-top-utils {
+  top: 8px;
+  right: 12px;
+}
+
+html.mobile-landscape-compact .hud-round-wood-btn {
+  width: 36px;
+  height: 36px;
+}
+
+html.mobile-landscape-compact .kr-home-bookmark-btn {
+  left: 8px;
+  width: 68px;
+  height: 132px;
+  padding: 16px 6px 32px;
+  gap: 2px;
+}
+
+html.mobile-landscape-compact .kr-bookmark-tag {
+  font-size: 9.5px;
+}
+
+html.mobile-landscape-compact .kr-bookmark-meta {
+  font-size: 9.5px;
+}
+
+html.mobile-landscape-compact .kr-home-plan-a .kr-home-center-col {
+  flex-direction: row;
+  width: min(740px, 90%);
+  gap: 20px;
+}
+
+html.mobile-landscape-compact .kr-home-plan-a .kr-home-logo-wrap {
+  width: min(310px, 42%);
+  margin-bottom: 0;
+}
+
+html.mobile-landscape-compact .kr-home-plan-a .kr-home-btn-stack {
+  width: min(320px, 46%);
+  gap: 8px;
+}
+
+html.mobile-landscape-compact .kr-home-plan-a .kr-oak-primary-btn {
+  min-height: 64px;
+  padding: 6px 18px;
+}
+
+html.mobile-landscape-compact .kr-home-plan-a .kr-oak-primary-btn .kr-stone-btn-label {
+  font-size: 21px;
+  letter-spacing: 3px;
+}
+
+html.mobile-landscape-compact .kr-home-plan-a .kr-oak-secondary-btn {
+  min-height: 54px;
+  padding: 5px 10px;
+}
+
+html.mobile-landscape-compact .kr-home-plan-a .kr-oak-secondary-btn .kr-stone-btn-label {
+  font-size: 15px;
+}
+
+html.mobile-landscape-compact .kr-home-plan-a .kr-oak-secondary-btn .kr-stone-btn-sub {
+  font-size: 9.5px;
+}
+
+/* Mobile Compact Overrides for Plan C War-Table Scroll & Reward Plaques */
+html.mobile-landscape-compact .run-shell.kr-scene-run .phase-panel,
+html.mobile-landscape-compact .run-shell.kr-scene-run .summary-card {
+  width: min(760px, calc(100% - 40px));
+  margin: 14px auto 12px;
+  padding: 14px 18px 16px;
+}
+
+html.mobile-landscape-compact .run-shell.kr-scene-run .phase-panel::before,
+html.mobile-landscape-compact .run-shell.kr-scene-run .phase-panel::after,
+html.mobile-landscape-compact .run-shell.kr-scene-run .summary-card::before,
+html.mobile-landscape-compact .run-shell.kr-scene-run .summary-card::after {
+  width: 24px;
+  top: -10px;
+  bottom: -10px;
+}
+
+html.mobile-landscape-compact .run-shell.kr-scene-run .phase-panel::before,
+html.mobile-landscape-compact .run-shell.kr-scene-run .summary-card::before {
+  left: -14px;
+}
+
+html.mobile-landscape-compact .run-shell.kr-scene-run .phase-panel::after,
+html.mobile-landscape-compact .run-shell.kr-scene-run .summary-card::after {
+  right: -14px;
+}
+
+html.mobile-landscape-compact .kr-scroll-wax-seal {
+  top: -22px;
+  width: 44px;
+  height: 44px;
+}
+
+html.mobile-landscape-compact .kr-scroll-panel .phase-header {
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+
+html.mobile-landscape-compact .kr-scroll-panel .phase-header h2 {
+  font-size: 15.5px;
+}
+
+html.mobile-landscape-compact .kr-scroll-panel .phase-header p {
+  font-size: 11px;
+}
+
+html.mobile-landscape-compact .kr-scroll-panel .spoils-banner {
+  padding: 3px 10px;
+  margin-bottom: 10px;
+  font-size: 10.5px;
+}
+
+html.mobile-landscape-compact .kr-scroll-panel .reward-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding-bottom: 10px;
+}
+
+html.mobile-landscape-compact .reward-card.kr-plaque-card {
+  aspect-ratio: auto;
+  max-width: none;
+  min-height: 238px;
+  padding: 0;
+}
+
+html.mobile-landscape-compact .reward-card-medallion {
+  top: 19%;
+  width: 48%;
+  height: 35%;
+  margin: 0;
+}
+
+html.mobile-landscape-compact .reward-card-medallion .relic-icon-frame,
+html.mobile-landscape-compact .reward-card-medallion img,
+html.mobile-landscape-compact .reward-card-medallion .ui-sprite-icon {
+  width: 50px;
+  height: 50px;
+}
+
+html.mobile-landscape-compact .reward-card-inscription {
+  top: 68%;
+  bottom: 11%;
+  left: 13%;
+  right: 13%;
+  padding: 2px 4px;
+  gap: 1px;
+}
+
+html.mobile-landscape-compact .reward-card.kr-plaque-card .reward-title {
+  font-size: 11.5px;
+  line-height: 1.12;
+}
+
+html.mobile-landscape-compact .reward-card.kr-plaque-card .reward-sub {
+  font-size: 9.2px;
+  line-height: 1.22;
+}
+
+html.mobile-landscape-compact .reward-card.kr-plaque-card .reward-cta {
+  bottom: -8px;
+  min-width: 100px;
+  padding: 2px 12px;
+  font-size: 10px;
+  margin: 0;
+}
+
+html.mobile-landscape-compact .run-shell.kr-scene-run .run-relics-strip {
+  padding: 3px 8px;
+}
+
+html.mobile-landscape-compact .run-shell.kr-scene-run .relic-chip {
+  padding: 1px 7px 1px 2px;
+  font-size: 10px;
+}
+
+/* =========================================================
+   Mobile Compact Landscape Overrides for Upgraded Sub-Panels
+   (Camp / Shop / Event / Save Slots & Settings / Faction / Summary)
+   ========================================================= */
+
+@media (hover: none), (pointer: coarse) {
+  .kr-oak-action-primary:hover:not(:disabled),
+  .kr-oak-action-secondary:hover:not(:disabled),
+  .kr-camp-plaque.is-rest:hover:not(:disabled),
+  .kr-camp-plaque.is-fullprep:hover:not(:disabled),
+  .camp-spell-btn.kr-spell-scroll-choice:hover,
+  .shop-item-card.kr-shop-plaque:hover:not(:disabled),
+  .event-choice-btn.kr-event-choice-plaque:hover:not(:disabled),
+  .kr-oak-vault-panel .kr-save-slot-card.is-empty:hover,
+  .kr-oak-vault-panel .kr-save-slot-card.is-occupied:hover,
+  .kr-faction-plan-a .kr-top-wood-pill:hover,
+  .kr-war-cta.kr-oak-cta-btn:hover {
+    transform: none;
+  }
+}
+
+html.mobile-landscape-compact .kr-oak-action-primary,
+html.mobile-landscape-compact .kr-oak-action-secondary {
+  min-height: 40px;
+  min-width: 142px;
+  padding: 5px 16px;
+  font-size: 12px;
+}
+
+/* Camp Compact */
+html.mobile-landscape-compact .kr-camp-panel .camp-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+html.mobile-landscape-compact .kr-camp-plaque {
+  padding: 9px 11px 12px;
+  gap: 5px;
+  border-width: 2.5px;
+}
+
+html.mobile-landscape-compact .kr-subcard-medallion {
+  width: 54px;
+  height: 54px;
+  margin: 2px auto 1px;
+  border-width: 2px;
+}
+
+html.mobile-landscape-compact .kr-subcard-medallion img {
+  width: 34px;
+  height: 34px;
+}
+
+html.mobile-landscape-compact .kr-camp-plaque .camp-title {
+  font-size: 14px;
+}
+
+html.mobile-landscape-compact .kr-camp-plaque .camp-sub {
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+html.mobile-landscape-compact .kr-subcard-cta {
+  min-width: 112px;
+  padding: 3px 14px;
+  font-size: 10.5px;
+}
+
+html.mobile-landscape-compact .camp-spell-btn.kr-spell-scroll-choice {
+  min-height: 52px;
+  padding: 6px 10px;
+  gap: 8px;
+}
+
+html.mobile-landscape-compact .camp-spell-icon-ring {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+}
+
+html.mobile-landscape-compact .camp-spell-icon-ring img {
+  width: 24px;
+  height: 24px;
+}
+
+html.mobile-landscape-compact .camp-spell-btn.kr-spell-scroll-choice .camp-spell-row {
+  font-size: 11.5px;
+}
+
+html.mobile-landscape-compact .camp-spell-btn.kr-spell-scroll-choice .camp-spell-lv {
+  font-size: 9.5px;
+  padding: 0 6px;
+}
+
+html.mobile-landscape-compact .camp-spell-btn.kr-spell-scroll-choice .camp-spell-diff {
+  font-size: 9.5px;
+}
+
+/* Goblin Shop Compact */
+html.mobile-landscape-compact .kr-shop-panel .shop-header {
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+html.mobile-landscape-compact .kr-shop-panel .shop-gold-pill {
+  padding: 2px 12px;
+  font-size: 11.5px;
+}
+
+html.mobile-landscape-compact .kr-shop-panel .shop-gold-pill strong {
+  font-size: 13px;
+}
+
+html.mobile-landscape-compact .kr-shop-panel .shop-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+html.mobile-landscape-compact .shop-item-card.kr-shop-plaque {
+  padding: 7px 9px;
+  gap: 8px;
+  border-width: 2px;
+  border-radius: 11px;
+}
+
+html.mobile-landscape-compact .shop-item-medallion {
+  width: 44px;
+  height: 44px;
+  border-width: 2px;
+}
+
+html.mobile-landscape-compact .shop-item-medallion .relic-icon-frame,
+html.mobile-landscape-compact .shop-item-medallion img {
+  width: 32px;
+  height: 32px;
+}
+
+html.mobile-landscape-compact .shop-item-card.kr-shop-plaque .shop-item-title {
+  font-size: 12px;
+}
+
+html.mobile-landscape-compact .shop-item-card.kr-shop-plaque .shop-price-tag {
+  padding: 1px 7px;
+  font-size: 10px;
+}
+
+html.mobile-landscape-compact .shop-item-card.kr-shop-plaque .shop-item-sub {
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+html.mobile-landscape-compact .kr-shop-panel .shop-actions {
+  gap: 10px;
+}
+
+/* Unknown Event Compact */
+html.mobile-landscape-compact .kr-event-panel .kr-event-chronicle {
+  padding: 8px 11px;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+html.mobile-landscape-compact .event-desc-medallion {
+  width: 44px;
+  height: 44px;
+  border-width: 2px;
+}
+
+html.mobile-landscape-compact .event-desc-medallion img {
+  width: 32px;
+  height: 32px;
+}
+
+html.mobile-landscape-compact .event-desc-text {
+  font-size: 11.5px;
+  line-height: 1.38;
+}
+
+html.mobile-landscape-compact .kr-event-panel .event-choices {
+  gap: 7px;
+}
+
+html.mobile-landscape-compact .event-choice-btn.kr-event-choice-plaque {
+  padding: 7px 11px;
+  gap: 9px;
+  border-width: 2px;
+  border-radius: 10px;
+}
+
+html.mobile-landscape-compact .event-choice-seal {
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+}
+
+html.mobile-landscape-compact .event-choice-btn.kr-event-choice-plaque .event-choice-head {
+  font-size: 12px;
+}
+
+html.mobile-landscape-compact .event-choice-btn.kr-event-choice-plaque .event-choice-desc {
+  font-size: 10.5px;
+  line-height: 1.28;
+}
+
+html.mobile-landscape-compact .event-choice-arrow {
+  font-size: 18px;
+}
+
+html.mobile-landscape-compact .event-outcome.kr-event-outcome-plaque {
+  padding: 10px 12px;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+/* Save Slots & Settings Carved-Oak Vault Compact */
+html.mobile-landscape-compact .kr-saves-wrap {
+  width: min(580px, calc(100% - 36px));
+}
+
+html.mobile-landscape-compact .kr-stone-panel.kr-oak-vault-panel {
+  padding: 12px 14px 12px;
+  border-width: 3px;
+  border-radius: 15px;
+}
+
+html.mobile-landscape-compact .kr-stone-panel.kr-oak-vault-panel .kr-saves-header {
+  padding-top: 8px;
+  padding-bottom: 7px;
+  font-size: 15.5px;
+}
+
+html.mobile-landscape-compact .kr-stone-close-tab.kr-oak-close-btn {
+  top: -12px;
+  right: -12px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: none;
+}
+
+html.mobile-landscape-compact .kr-oak-vault-panel .kr-save-slot-card.is-empty {
+  min-height: 62px;
+  padding: 6px 12px;
+}
+
+html.mobile-landscape-compact .kr-oak-vault-panel .kr-slot-empty-main {
+  font-size: 18px;
+  letter-spacing: 2px;
+}
+
+html.mobile-landscape-compact .kr-oak-vault-panel .kr-save-slot-card.is-occupied {
+  min-height: 66px;
+  padding: 7px 12px;
+  border-width: 2.5px;
+}
+
+/* Faction Select Oak Upgrade Compact */
+html.mobile-landscape-compact .kr-faction-plan-a .kr-top-wood-pill {
+  min-height: 30px;
+  padding: 3px 11px;
+  font-size: 10.5px;
+}
+
+html.mobile-landscape-compact .kr-faction-plan-a .kr-fac-emblem-ring {
+  width: 34px;
+  height: 34px;
+  border-width: 2px;
+}
+
+html.mobile-landscape-compact .kr-war-cta.kr-oak-cta-btn {
+  min-height: 44px;
+  padding: 5px 18px;
+  font-size: 13px;
+}
+
+/* Summary Scroll Compact */
+html.mobile-landscape-compact .kr-summary-panel .summary-icon {
+  margin-top: 4px;
+}
+
+html.mobile-landscape-compact .kr-summary-panel .summary-actions {
+  gap: 8px;
+}
+

@@ -1,0 +1,77 @@
+@import '@mini-realm-wars/core/styles/shared.css';
+
+/* ===================== PC Desktop Enhancements ===================== */
+
+html,
+body,
+#app {
+  user-select: none;
+}
+
+.spell-btn {
+  transition: transform 0.08s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+
+.spell-btn:hover:not(.on-cd) {
+  transform: translateY(-2px);
+}
+
+#btn-result-retry .pc-key-hint {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(16, 48, 22, 0.34);
+  border: 1px solid rgba(255, 249, 236, 0.42);
+  color: #fff9dc;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+/* Narrow Desktop Window Codex Stacking (scoped ONLY to PC) */
+@media (max-width: 820px) {
+  .codex-book-shell {
+    height: 94vh;
+  }
+  .codex-book-topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .codex-leather-cover {
+    padding: 8px;
+  }
+  .codex-spread-base {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+  .codex-spine-crease,
+  .codex-paper-stack {
+    display: none;
+  }
+  .codex-page.page-left {
+    border-right: none;
+    border-bottom: 2px dashed rgba(130, 86, 38, 0.35);
+    box-shadow: none;
+  }
+  .codex-page.page-right {
+    border-left: none;
+    box-shadow: none;
+  }
+  .codex-turn-leaf {
+    left: 0 !important;
+    width: 100%;
+  }
+  .codex-nav-hint {
+    display: none;
+  }
+  .codex-open-btn {
+    margin-left: 0;
+    width: 100%;
+    justify-content: center;
+  }
+}
